@@ -12,6 +12,7 @@ def test_app_renders_and_imports_amazon_ebay_as_inactive_manual_drafts():
     assert [tab.label for tab in app.tabs] == [
         "📊 Painel",
         "📋 Produtos",
+        "🌍 Mercados",
         "📢 Anúncios",
         "📣 Canais",
     ]
@@ -27,3 +28,6 @@ def test_app_renders_and_imports_amazon_ebay_as_inactive_manual_drafts():
     assert catalog["ativo"].tolist() == [False, False]
     assert catalog["aprovado_publicacao"].tolist() == [False, False]
     assert catalog["imagem_autorizada"].tolist() == [False, False]
+    assert catalog["market_country"].tolist() == ["", ""]
+    assert catalog["ad_language"].tolist() == ["", ""]
+    assert catalog["market_reviewed"].tolist() == [False, False]

@@ -9,12 +9,15 @@ import requests
 import publisher
 
 NOW = datetime(2026, 11, 3, 12, 0, tzinfo=timezone.utc)
-AFFILIATE_URL = "https://amzn.to/affiliate-code?utm_source=axadinhos"
+AFFILIATE_URL = "https://www.amazon.com.br/dp/B000000000?tag=axadinhos-20&utm_source=axadinhos"
 ROW = {
     "id": 7,
     "nome": "Organizador de gaveta",
     "preco": "R$ 29,90",
     "link": AFFILIATE_URL,
+    "market_country": "BR",
+    "ad_language": "pt-BR",
+    "market_reviewed": True,
     "imagem_url": "https://images.example.com/file/product.jpg",
     "imagem_autorizada": True,
     "categoria": "Casa",
@@ -115,9 +118,16 @@ def test_is_due_requires_active_approved_ready_and_valid_tracked_link_with_autho
     assert not publisher.is_due({**ROW, "link": "https://example.com/item"}, NOW, ["pinterest"])
     assert not publisher.is_due({**ROW, "imagem_autorizada": False}, NOW, ["pinterest"])
     assert not publisher.is_due({**ROW, "imagem_url": ""}, NOW, ["pinterest"])
-    ebay = {**ROW, "link": "https://www.ebay.com/itm/123?campid=1234567890"}
+    ebay = {
+        **ROW,
+        "link": "https://www.ebay.com/itm/123?campid=1234567890",
+        "market_country": "US",
+        "ad_language": "en-US",
+    }
     assert not publisher.is_due(ebay, NOW, ["pinterest"])
     assert publisher.is_due({**ebay, "epn_promocao_aprovada": True}, NOW, ["pinterest"])
+    assert not publisher.is_due({**ROW, "market_reviewed": False}, NOW, ["pinterest"])
+    assert not publisher.is_due({**ROW, "market_country": "DE", "ad_language": "de-DE"}, NOW, ["pinterest"])
     not_yet = {**ROW, "proxima_publicacao": (NOW + timedelta(minutes=1)).isoformat()}
     assert not publisher.is_due(not_yet, NOW, ["pinterest"])
 
@@ -222,6 +232,8 @@ def test_manual_product_id_targets_only_selected_product():
         "id": 8,
         "nome": "Outro produto",
         "link": "https://www.ebay.com/itm/123?campid=1234567890",
+        "market_country": "US",
+        "ad_language": "en-US",
         "epn_promocao_aprovada": True,
     }
     session = FakeSession(frame=[ROW, other])

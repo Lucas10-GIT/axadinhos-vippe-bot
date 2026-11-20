@@ -17,6 +17,15 @@ from dashboard_metrics import (
 from offer_copy import MAX_CALLOUT_CHARS
 from product_importer import MAX_LINKS_PER_BATCH, import_product_links
 from affiliate_links import affiliate_program_label
+from market_localization import (
+    LANGUAGES,
+    MARKETS,
+    build_localized_market_copies,
+    default_language,
+    infer_market_country,
+    market_route_changed,
+    validate_market_context,
+)
 from publisher import (
     _redact as redact_secrets,
     enabled_channels,
@@ -42,7 +51,8 @@ BRANCH = "main"
 DATA_PATH = "data/products.csv"
 
 COLS = [
-    "id", "programa", "nome", "preco", "link", "imagem_url", "categoria", "chamada", "comissao",
+    "id", "programa", "market_country", "ad_language", "market_reviewed",
+    "nome", "preco", "link", "imagem_url", "categoria", "chamada", "comissao",
     "ativo", "aprovado_publicacao", "imagem_autorizada", "epn_promocao_aprovada",
     "epn_mensageria_aprovada", "status_publicacao", "frequencia_dias",
     "cliques", "pedidos", "comissao_estimada", "ultima_publicacao",
@@ -63,6 +73,7 @@ def clean(df):
     df = df.copy()
     defaults = {
         "id": "", "programa": "", "nome": "", "preco": "", "link": "", "imagem_url": "",
+        "market_country": "", "ad_language": "", "market_reviewed": False,
         "categoria": "", "chamada": "", "comissao": 0, "ativo": True,
         "aprovado_publicacao": False, "imagem_autorizada": False,
         "epn_promocao_aprovada": False, "epn_mensageria_aprovada": False,
@@ -77,6 +88,14 @@ def clean(df):
     df["programa"] = df["link"].fillna("").astype(str).map(
         lambda value: affiliate_program_label(value) if value.strip() else ""
     )
+    df["market_country"] = df["market_country"].fillna("").astype(str).str.strip().str.upper()
+    for index, row in df.iterrows():
+        if not row["market_country"]:
+            df.at[index, "market_country"] = infer_market_country(row.get("link", ""))
+    df["ad_language"] = df["ad_language"].fillna("").astype(str).str.strip()
+    for index, row in df.iterrows():
+        if not row["ad_language"]:
+            df.at[index, "ad_language"] = default_language(row.get("market_country", ""))
     df = df[COLS]
     for column in ["id", "cliques", "pedidos"]:
         df[column] = pd.to_numeric(df[column], errors="coerce").fillna(0).astype(int)
@@ -98,7 +117,7 @@ def clean(df):
     df["aprovado_publicacao"] = df["aprovado_publicacao"].map(
         lambda value: parse_bool(value, default=False)
     )
-    for column in ["imagem_autorizada", "epn_promocao_aprovada", "epn_mensageria_aprovada"]:
+    for column in ["market_reviewed", "imagem_autorizada", "epn_promocao_aprovada", "epn_mensageria_aprovada"]:
         df[column] = df[column].map(lambda value: parse_bool(value, default=False))
     df["status_publicacao"] = df["status_publicacao"].fillna("pronto").astype(str).str.strip().str.casefold()
     df["chamada"] = df["chamada"].fillna("").astype(str)
@@ -171,7 +190,9 @@ if st.session_state.pop("products_remote_refresh", False):
 if not cloud:
     st.warning("A visualização está disponível, mas github_token precisa estar configurado para salvar produtos.")
 
-panel, products, ads, channels_tab = st.tabs(["📊 Painel", "📋 Produtos", "📢 Anúncios", "📣 Canais"])
+panel, products, markets_tab, ads, channels_tab = st.tabs([
+    "📊 Painel", "📋 Produtos", "🌍 Mercados", "📢 Anúncios", "📣 Canais"
+])
 
 with panel:
     dashboard = build_dashboard_kpis(df)
@@ -289,8 +310,8 @@ with products:
         "O importador preserva a URL integral e não abre páginas, não raspa dados e não cria links por conta própria."
     )
     st.info(
-        "Importações novas entram inativas e sem aprovação. Preencha os dados manualmente; marque a autorização da imagem "
-        "e, para eBay, a aprovação EPN antes de preparar/publicar conteúdo. O preço Amazon não é exibido nas cópias. Máximo de "
+        "Importações novas entram inativas e sem aprovação. O país é inferido só quando o domínio é explícito; links curtos exigem confirmação manual. "
+        "Preencha e revise país, idioma e URL afiliada antes de gerar conteúdo. Marque autorização da imagem e, para eBay, aprovação EPN. Máximo de "
         f"{MAX_LINKS_PER_BATCH} links por lote."
     )
 
@@ -326,7 +347,8 @@ with products:
         "Edite os itens na planilha completa abaixo."
     )
     preview_columns = [
-        "id", "programa", "nome", "categoria", "preco", "link", "ativo", "aprovado_publicacao",
+        "id", "programa", "market_country", "ad_language", "market_reviewed",
+        "nome", "categoria", "preco", "link", "ativo", "aprovado_publicacao",
         "status_publicacao", "pinterest_status", "cliques", "pedidos",
     ]
     st.dataframe(
@@ -341,13 +363,11 @@ with products:
         },
     )
 
-    st.info(
-        "Amazon: cole URL com tag de Associado ou amzn.to; nenhuma API Amazon está conectada, então use apenas fontes autorizadas para preço/imagem. "
-        "eBay: use link gerado pela EPN com campid ou o encurtador ebay.us. O sistema não modifica os parâmetros de rastreamento."
-    )
+    st.info("Links Amazon/eBay precisam pertencer ao país escolhido. URL curta ou roteada não revela o destino; confirme a região no portal afiliado antes de marcar a revisão.")
 
     editor_key = f"products_editor_{st.session_state['products_editor_version']}"
     working_df = clean(st.session_state["products_working_df"])
+    previous_df = working_df.copy()
     edited = st.data_editor(
         working_df,
         num_rows="dynamic",
@@ -356,6 +376,20 @@ with products:
         key=editor_key,
         column_config={
             "programa": st.column_config.TextColumn("Programa afiliado"),
+            "market_country": st.column_config.SelectboxColumn(
+                "País de destino",
+                options=["", *MARKETS.keys()],
+                help="O país do destino é separado do idioma. Domínio direto de outro país bloqueia o Pin.",
+            ),
+            "ad_language": st.column_config.SelectboxColumn(
+                "Idioma do anúncio",
+                options=["", *LANGUAGES.keys()],
+                help="Idioma independente do país de destino. O nome do produto é mantido como preenchido.",
+            ),
+            "market_reviewed": st.column_config.CheckboxColumn(
+                "País/idioma/link revisados",
+                help="Confirme que o país, o idioma, o programa e o link afiliado pertencem à mesma campanha.",
+            ),
             "preco": st.column_config.TextColumn(
                 "Preço de referência",
                 help="Não é inserido nas cópias Amazon; use somente dados permitidos pelo programa de afiliados.",
@@ -393,6 +427,24 @@ with products:
         disabled=["id", "programa", "ultima_publicacao", "proxima_publicacao", "ultima_tentativa", "pinterest_pin_id"],
     )
     edited = clean(edited)
+    previous_by_id = {
+        int(row["id"]): row
+        for _, row in previous_df.iterrows()
+        if int(row["id"]) > 0
+    }
+    market_review_reset = False
+    for index, row in edited.iterrows():
+        old = previous_by_id.get(int(row["id"]))
+        if old is None:
+            if row["market_reviewed"]:
+                edited.at[index, "market_reviewed"] = False
+                market_review_reset = True
+            continue
+        if market_route_changed(old, row):
+            edited.at[index, "market_reviewed"] = False
+            market_review_reset = True
+    if market_review_reset:
+        st.warning("Link, país ou idioma foi alterado. A confirmação de mercado foi removida; revise novamente antes de gerar ou publicar.")
     st.caption(
         "Após uma falha ambígua, confira manualmente cada destino antes de mudar seu status para pendente; "
         "isso evita republicações duplicadas."
@@ -484,6 +536,93 @@ with products:
             key=f"download_products_{format_name.casefold()}",
             width="stretch",
         )
+
+with markets_tab:
+    st.subheader("🌍 Anúncios por mercado")
+    st.caption(
+        "Escolha país e produto para gerar rascunhos. País de destino, idioma do anúncio e link afiliado são campos separados; "
+        "esta aba não cria Pins nem envia mensagens."
+    )
+    st.info(
+        "Alemanha é o primeiro mercado preparado. Também estão configurados Brasil, Estados Unidos, Reino Unido, França, Itália e Espanha. "
+        "O sistema preserva o título cadastrado, sem tradução automática do nome do produto."
+    )
+    country_code = st.selectbox(
+        "País de destino",
+        list(MARKETS),
+        index=0,
+        format_func=lambda code: f"{MARKETS[code]['name']} ({code})",
+        key="market_destination_select",
+    )
+    current_products = clean(st.session_state["products_working_df"])
+    country_products = current_products[
+        current_products["market_country"].astype(str).str.upper().eq(country_code)
+    ]
+    if country_products.empty:
+        st.warning(
+            "Nenhum produto está associado a este mercado. Importe um link do domínio local ou escolha país/idioma na tabela, "
+            "revise o link e salve."
+        )
+    else:
+        product_labels = {
+            f"{int(row['id'])} — {row['nome'] or '(sem nome)'} — {row['programa']} — {row['ad_language']}": index
+            for index, row in country_products.iterrows()
+        }
+        selected_product_label = st.selectbox(
+            "Produto do mercado",
+            list(product_labels),
+            key="market_product_select",
+        )
+        market_row = country_products.loc[product_labels[selected_product_label]]
+        language = str(market_row.get("ad_language", ""))
+        st.write("**Idioma do anúncio:**", LANGUAGES.get(language, {}).get("label", "Não selecionado"))
+        st.write("**Programa identificado pelo link:**", market_row["programa"])
+        st.write("**Link afiliado original:**")
+        st.code(str(market_row["link"]), language=None)
+        errors = validate_market_context(market_row)
+        if errors:
+            for error in errors:
+                st.warning(error)
+        else:
+            st.success("País, idioma, programa e link passaram pela revisão de mercado.")
+        if st.button(
+            "Gerar anúncios localizados",
+            type="primary",
+            disabled=bool(errors),
+            key="generate_market_ads",
+        ):
+            try:
+                localized = build_localized_market_copies(market_row)
+            except ValueError as exc:
+                st.error(str(exc))
+            else:
+                st.success(
+                    f"Rascunhos preparados para {localized['country_name']} em {localized['language_name']}. "
+                    "Revise os textos e as regras locais antes de compartilhar."
+                )
+                pinterest_market, whatsapp_market, instagram_market, tiktok_market = st.tabs([
+                    "Pinterest", "WhatsApp", "Instagram", "TikTok"
+                ])
+                with pinterest_market:
+                    st.markdown("**Título (mantido como cadastrado)**")
+                    st.code(localized["pinterest_title"], language=None)
+                    st.markdown("**Descrição**")
+                    st.code(localized["pinterest_description"], language=None)
+                    st.markdown("**Link de destino original**")
+                    st.code(localized["pinterest_link"], language=None)
+                with whatsapp_market:
+                    if localized["whatsapp"]:
+                        st.code(localized["whatsapp"], language=None)
+                    else:
+                        st.warning(localized["whatsapp_warning"])
+                with instagram_market:
+                    st.code(localized["instagram"], language=None)
+                    st.caption("Link para colocar manualmente na bio:")
+                    st.code(localized["instagram_bio_link"], language=None)
+                with tiktok_market:
+                    st.code(localized["tiktok"], language=None)
+                    st.caption("Link para a superfície de perfil permitida:")
+                    st.code(localized["tiktok_profile_link"], language=None)
 
 with ads:
     if len(df):

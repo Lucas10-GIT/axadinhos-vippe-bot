@@ -5,6 +5,7 @@ import re
 from typing import Any
 
 from affiliate_links import affiliate_link_error, affiliate_program, affiliate_program_label, link_key
+from market_localization import default_language, infer_market_country
 
 MAX_LINKS_PER_BATCH = 20
 
@@ -53,6 +54,7 @@ def import_product_links(
     diagnostics = []
     for link in accepted:
         program = affiliate_program(link)
+        country = infer_market_country(link)
         products.append({
             "id": "",
             "programa": program,
@@ -62,6 +64,9 @@ def import_product_links(
             "imagem_url": "",
             "categoria": "",
             "chamada": "",
+            "market_country": country,
+            "ad_language": default_language(country),
+            "market_reviewed": False,
             "comissao": 0,
             "ativo": False,
             "aprovado_publicacao": False,

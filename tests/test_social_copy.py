@@ -3,13 +3,16 @@ import pytest
 from pinterest_publisher import build_pin_payload
 from social_copy import MAX_SOCIAL_TITLE_CHARS, SocialCopyError, build_manual_copies
 
-AMAZON_LINK = "https://amzn.to/affiliate-code?utm_source=axadinhos"
+AMAZON_LINK = "https://www.amazon.com.br/dp/B000000000?tag=axadinhos-20&utm_source=axadinhos"
 EBAY_LINK = "https://www.ebay.com/itm/123?campid=1234567890&mkcid=1"
 ROW = {
     "nome": "Organizador de gaveta",
     "preco": "R$ 29,90",
     "categoria": "Casa & Cozinha",
     "link": AMAZON_LINK,
+    "market_country": "BR",
+    "ad_language": "pt-BR",
+    "market_reviewed": True,
     "chamada": "Uma opção prática para organizar a casa",
 }
 
@@ -50,12 +53,18 @@ def test_pinterest_manual_copy_matches_actual_amazon_api_payload():
 
 
 def test_ebay_copies_require_content_approval_and_whatsapp_requires_messaging_approval():
-    row = {**ROW, "link": EBAY_LINK, "epn_promocao_aprovada": True}
+    row = {
+        **ROW,
+        "link": EBAY_LINK,
+        "market_country": "US",
+        "ad_language": "en-US",
+        "epn_promocao_aprovada": True,
+    }
     copies = build_manual_copies(row)
     assert copies["whatsapp"] == ""
-    assert "aprovação prévia" in copies["whatsapp_warning"]
-    assert "eBay Partner Network" in copies["instagram"]
-    assert "R$ 29,90" in copies["instagram"]
+    assert "written EPN approval" in copies["whatsapp_warning"]
+    assert "eBay affiliate link" in copies["instagram"]
+    assert "R$ 29,90" not in copies["instagram"]
     assert copies["pinterest_link"] == EBAY_LINK
 
     copies_with_messaging_approval = build_manual_copies(
@@ -66,7 +75,12 @@ def test_ebay_copies_require_content_approval_and_whatsapp_requires_messaging_ap
 
 def test_ebay_draft_is_blocked_until_written_promotion_approval():
     with pytest.raises(SocialCopyError, match="aprovação escrita"):
-        build_manual_copies({**ROW, "link": EBAY_LINK})
+        build_manual_copies({
+            **ROW,
+            "link": EBAY_LINK,
+            "market_country": "US",
+            "ad_language": "en-US",
+        })
 
 
 def test_long_product_title_is_compacted_without_changing_catalog_link():

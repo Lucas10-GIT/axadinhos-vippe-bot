@@ -17,7 +17,13 @@ import pandas as pd
 import requests
 
 from pinterest_publisher import PinterestPublisherError, build_pin_payload, send_pinterest_pin
-from affiliate_links import affiliate_program, is_valid_affiliate_link, is_valid_https_url
+from affiliate_links import (
+    affiliate_program,
+    contains_amazon_price_claim,
+    is_valid_affiliate_link,
+    is_valid_https_url,
+)
+from market_localization import validate_market_context
 
 OWNER = "Lucas10-GIT"
 REPO = "axadinhos-vippe-bot"
@@ -96,11 +102,14 @@ def _display(value: Any, fallback: str = "") -> str:
 
 
 def is_publishable(row: Any) -> bool:
-    """Require an approved-program affiliate URL and an authorized Pin image."""
+    """Require a reviewed market route, valid affiliate URL, and authorized image."""
     program = affiliate_program(row.get("link"))
+    name = _display(row.get("nome"))
     return bool(
-        _display(row.get("nome"))
+        name
         and is_valid_affiliate_link(row.get("link"))
+        and not validate_market_context(row)
+        and not (program == "amazon" and contains_amazon_price_claim(name))
         and is_valid_https_url(row.get("imagem_url"))
         and parse_bool(row.get("imagem_autorizada", False), default=False)
         and (program != "ebay" or parse_bool(row.get("epn_promocao_aprovada", False), default=False))

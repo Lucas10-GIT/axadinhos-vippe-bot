@@ -5,12 +5,15 @@ import pytest
 
 import pinterest_publisher as pinterest
 
-AMAZON_LINK = "https://amzn.to/affiliate-code"
+AMAZON_LINK = "https://www.amazon.com.br/dp/B000000000?tag=axadinhos-20"
 EBAY_LINK = "https://www.ebay.com/itm/123?campid=1234567890&mkcid=1"
 ROW = {
     "nome": "Organizador de gaveta",
     "preco": "R$ 29,90",
     "link": AMAZON_LINK,
+    "market_country": "BR",
+    "ad_language": "pt-BR",
+    "market_reviewed": True,
     "imagem_url": "https://images.example.com/file/product.jpg",
     "imagem_autorizada": True,
 }
@@ -49,11 +52,17 @@ def test_amazon_pin_rejects_static_price_entered_in_custom_callout():
 
 
 def test_build_ebay_pin_requires_approval_and_uses_ebay_disclosure():
-    row = {**ROW, "link": EBAY_LINK, "epn_promocao_aprovada": True}
+    row = {
+        **ROW,
+        "link": EBAY_LINK,
+        "market_country": "US",
+        "ad_language": "en-US",
+        "epn_promocao_aprovada": True,
+    }
     payload = pinterest.build_pin_payload(row, "123456789")
     assert payload["link"] == EBAY_LINK
-    assert "eBay Partner Network" in payload["description"]
-    assert "R$ 29,90" in payload["description"]
+    assert "eBay affiliate link" in payload["description"]
+    assert "R$ 29,90" not in payload["description"]
     with pytest.raises(pinterest.PinterestPublisherError, match="aprovação escrita"):
         pinterest.build_pin_payload({**row, "epn_promocao_aprovada": "false"}, "123456789")
 
@@ -78,6 +87,12 @@ def test_build_pin_payload_rejects_overlong_callout_and_never_truncates_disclosu
 def test_build_pin_payload_rejects_incomplete_or_unsafe_inputs(row, board, message):
     with pytest.raises(pinterest.PinterestPublisherError, match=message):
         pinterest.build_pin_payload(row, board)
+
+
+def test_market_conflict_cannot_be_overridden_by_manual_review():
+    row = {**ROW, "market_country": "DE", "ad_language": "de-DE", "market_reviewed": True}
+    with pytest.raises(pinterest.PinterestPublisherError, match="indica Brasil"):
+        pinterest.build_pin_payload(row, "123456789")
 
 
 def test_send_pin_calls_official_api_and_returns_created_pin_id():

@@ -8,15 +8,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import requests
-from affiliate_links import (
-    affiliate_disclosure,
-    affiliate_destination,
-    contains_amazon_price_claim,
-    explicit_true,
-    affiliate_program,
-    is_valid_affiliate_link,
-)
-from offer_copy import get_custom_callout
+from affiliate_links import explicit_true
+from market_localization import MarketContextError, build_localized_market_copies
 
 CREATE_PIN_URL = "https://api.pinterest.com/v5/pins"
 
@@ -54,41 +47,16 @@ def _valid_https_url(value: Any) -> bool:
 
 def build_pin_copy(row: Any) -> dict[str, str]:
     """Build the exact title and description used for an affiliate Pin."""
-    name = _text(row.get("nome"))
-    link = _text(row.get("link"))
-    program = affiliate_program(link)
     try:
-        callout = get_custom_callout(row)
-    except ValueError as exc:
+        localized = build_localized_market_copies(row)
+    except MarketContextError as exc:
         raise PinterestPublisherError(str(exc)) from None
-
-    if not name:
-        raise PinterestPublisherError("Pinterest exige o nome revisado do produto.")
-    if not is_valid_affiliate_link(link):
-        raise PinterestPublisherError("O destino precisa ser um link afiliado Amazon/EPN válido.")
-    if program == "amazon" and contains_amazon_price_claim(f"{name} {callout}"):
-        raise PinterestPublisherError(
-            "Não inclua preço estático no título ou na chamada Amazon; consulte preço e disponibilidade na loja."
-        )
-    if program == "ebay" and not explicit_true(row.get("epn_promocao_aprovada", False)):
-        raise PinterestPublisherError(
-            "Confirme a aprovação escrita da EPN para usar conteúdo promocional próprio antes de preparar o Pin."
-        )
-
-    if program == "amazon":
-        price_note = "Consulte o preço e a disponibilidade atuais diretamente na Amazon."
-    elif _text(row.get("preco")):
-        price_note = f"Preço de referência: {_text(row.get('preco'))}. Confirme o valor e a disponibilidade no eBay."
-    else:
-        price_note = "Confirme o preço e a disponibilidade atuais no eBay."
-    disclosure = affiliate_disclosure(link)
-    description_parts = [callout, name, price_note, disclosure]
-    description = "\n\n".join(part for part in description_parts if part)
+    description = localized["pinterest_description"]
     if len(description) > 800:
         raise PinterestPublisherError(
-            "A descrição excede o limite de 800 caracteres; encurte o nome, o preço ou a chamada."
+            "A descrição excede o limite de 800 caracteres; encurte o nome do produto."
         )
-    return {"title": name[:100], "description": description}
+    return {"title": localized["pinterest_title"], "description": description}
 
 
 def build_pin_payload(row: Any, board_id: str) -> dict[str, Any]:

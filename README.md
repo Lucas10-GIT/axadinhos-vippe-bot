@@ -10,6 +10,14 @@ Links importados entram com dados vazios, inativos, sem aprovação e sem autori
 
 Para eBay, antes de preparar conteúdo próprio ou publicar um Pin, marque **Aprovação escrita EPN para promoção/conteúdo** somente se essa aprovação tiver sido obtida. O texto de WhatsApp e o handoff ficam bloqueados até a aprovação escrita específica da EPN para mensagens. Os links eBay não são alterados pelo app.
 
+## País de destino, idioma do anúncio e link afiliado
+
+A aba **Mercados** separa três decisões: mercado de destino do produto/programa, idioma da peça e URL afiliada original. Alemanha (`DE` / `de-DE`) é o primeiro mercado; a configuração inicial também traz Brasil, Estados Unidos, Reino Unido, França, Itália e Espanha. Essa lista e os domínios reconhecidos são centralizados no dicionário `MARKETS` de `market_localization.py` para facilitar ajustes. Domínios diretos reconhecidos recebem inferência de país e idioma padrão; a inferência não segue redirecionamentos.
+
+Antes de gerar cópias, uma pessoa precisa confirmar a combinação país/idioma/programa/link. Uma URL direta de outro marketplace bloqueia a geração e publicação mesmo se a caixa de confirmação estiver marcada. Links curtos e roteados, como `amzn.to`, não informam o país: não são resolvidos automaticamente e só podem ser usados após confirmação manual do destino e da atribuição. Alterar a URL, país ou idioma invalida a confirmação anterior. O app preserva o link submetido como destino do Pin e não regenera parâmetros afiliados.
+
+Os modelos de texto são localizados em português, alemão, inglês, francês, italiano e espanhol; o nome do produto continua exatamente como foi cadastrado, e chamadas personalizadas em português não são inseridas em peças de outro idioma. O preço de referência da tabela não é copiado para os rascunhos. Estes textos são prévias sujeitas a revisão: confira as divulgações comerciais e exigências legais e de cada plataforma no país-alvo antes de compartilhar. A aba prepara rascunhos, mas não publica nem envia por si só.
+
 A Shopee foi retirada do fluxo ativo. Os quatro registros anteriores foram preservados, sem possibilidade de publicação, em `data/archive/shopee_products_legacy.csv`; o catálogo principal não os carrega.
 
 ## Conteúdo copiável
