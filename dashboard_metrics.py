@@ -44,15 +44,19 @@ def build_attention_items(frame: pd.DataFrame, limit: int | None = 6) -> pd.Data
     for _, row in frame.iterrows():
         reasons: list[str] = []
         status = _text(row.get("status_publicacao")).casefold()
+        telegram_status = _text(row.get("telegram_status")).casefold()
         pinterest_status = _text(row.get("pinterest_status")).casefold()
         review_needed = (
             status in {"revisar", "enviando"}
+            or telegram_status == "revisar"
             or pinterest_status == "revisar"
         )
         if status == "revisar":
             reasons.append("Publicação em revisão")
         if status == "enviando":
             reasons.append("Publicação em andamento — confira o resultado")
+        if telegram_status == "revisar":
+            reasons.append("Telegram precisa de revisão")
         if pinterest_status == "revisar":
             reasons.append("Pinterest precisa de revisão")
 
@@ -108,6 +112,9 @@ CATALOG_SEGMENTS = (
     "Pinterest pendente",
     "Pinterest enviado",
     "Pinterest em revisão",
+    "Telegram pendente",
+    "Telegram enviado",
+    "Telegram em revisão",
 )
 
 
@@ -131,6 +138,7 @@ def filter_product_catalog(
         active = parse_bool(row.get("ativo", False), default=False)
         approved = parse_bool(row.get("aprovado_publicacao", False), default=False)
         pinterest_status = _text(row.get("pinterest_status")).casefold()
+        telegram_status = _text(row.get("telegram_status")).casefold()
         bad_link = bool(_text(row.get("link"))) and not is_valid_affiliate_link(row.get("link"))
         missing = (
             any(not _text(row.get(field)) for field in ("nome", "link"))
@@ -161,6 +169,12 @@ def filter_product_catalog(
             matches_segment = pinterest_status == "enviado"
         elif selected == "Pinterest em revisão":
             matches_segment = pinterest_status == "revisar"
+        elif selected == "Telegram pendente":
+            matches_segment = telegram_status == "pendente"
+        elif selected == "Telegram enviado":
+            matches_segment = telegram_status == "enviado"
+        elif selected == "Telegram em revisão":
+            matches_segment = telegram_status == "revisar"
         else:
             matches_segment = True
 
@@ -180,6 +194,7 @@ def build_dashboard_kpis(frame: pd.DataFrame) -> dict[str, int | float]:
             "attention": 0,
             "clicks": 0,
             "orders": 0,
+            "telegram_messages": 0,
             "pinterest_pins": 0,
             "commission": 0.0,
         }
@@ -193,12 +208,17 @@ def build_dashboard_kpis(frame: pd.DataFrame) -> dict[str, int | float]:
         _text(value).casefold() == "enviado"
         for value in frame.get("pinterest_status", pd.Series(index=frame.index, dtype=object))
     )
+    telegram_messages = sum(
+        _text(value).casefold() == "enviado"
+        for value in frame.get("telegram_status", pd.Series(index=frame.index, dtype=object))
+    )
     return {
         "products": int(len(frame)),
         "active_approved": int(active_approved),
         "attention": int(len(build_attention_items(frame, limit=None))),
         "clicks": int(round(_sum_column(frame, "cliques"))),
         "orders": int(round(_sum_column(frame, "pedidos"))),
+        "telegram_messages": int(telegram_messages),
         "pinterest_pins": int(pinterest_pins),
         "commission": round(_sum_column(frame, "comissao_estimada"), 2),
     }

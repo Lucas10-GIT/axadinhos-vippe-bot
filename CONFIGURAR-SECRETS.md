@@ -8,16 +8,33 @@ Amazon Associados e eBay Partner Network não exigem Secrets para importar links
 
 No Streamlit Cloud, abra **Manage app → Settings → Secrets**, adicione as entradas necessárias, salve e recarregue o app. A interface mostra apenas se a credencial está presente, nunca seu valor.
 
-### GitHub e Pinterest
+### GitHub
 
 ```toml
 github_token = "TOKEN_COM_ACESSO_AO_REPOSITORIO"
+```
+
+`github_token` dá acesso ao CSV do catálogo e permite salvar recibos de publicação. A interface mostra somente se a credencial está presente.
+
+### Telegram
+
+```toml
+telegram_publisher_bot_token = "TOKEN_DO_BOT_TELEGRAM"
+telegram_publisher_chat_id = "@SEU_CANAL_OU_ID_NUMERICO"
+telegram_publish_enabled = false
+```
+
+Adicione o bot ao único canal/grupo autorizado e conceda permissão para publicar. Use o `@username` do canal/grupo ou um ID numérico negativo de grupo/canal; o app bloqueia IDs positivos de chats privados. `telegram_publish_enabled` é um opt-in manual separado e começa desativado. O bot envia uma mensagem por produto publicado, não faz mensagens diretas em massa nem broadcasting para listas. Nunca cole o token no chat, no CSV ou no código.
+
+### Pinterest
+
+```toml
 pinterest_access_token = "TOKEN_OAUTH_DO_PINTEREST"
 pinterest_board_id = "ID_NUMERICO_DO_BOARD"
 pinterest_publish_enabled = false
 ```
 
-`github_token` dá acesso ao CSV do catálogo. O opt-in `pinterest_publish_enabled` começa desativado. A publicação cria um Pin público real; só ative após conferir credenciais, revisar o produto, aprovar manualmente e confirmar a autorização de uso da imagem. Um Pin exige título, link afiliado válido, imagem HTTPS autorizada e Board ID numérico. Preço estático Amazon é omitido.
+O opt-in `pinterest_publish_enabled` começa desativado. A publicação cria um Pin público real; só ative após conferir credenciais, revisar o produto, aprovar manualmente e confirmar a autorização de uso da imagem. Um Pin exige título, link afiliado válido, imagem HTTPS autorizada e Board ID numérico. Preço estático Amazon é omitido.
 
 ### Dados Amazon e eBay
 
@@ -48,8 +65,10 @@ No repositório `Lucas10-GIT/axadinhos-vippe-bot`, abra **Settings → Secrets a
 
 ### Repository secrets
 
-Configure para publicação de Pins:
+Configure apenas os segredos dos canais que pretende usar:
 
+- `TELEGRAM_PUBLISHER_BOT_TOKEN`
+- `TELEGRAM_PUBLISHER_CHAT_ID`
 - `PINTEREST_ACCESS_TOKEN`
 - `PINTEREST_BOARD_ID`
 
@@ -57,25 +76,25 @@ O workflow usa o `GITHUB_TOKEN` temporário do próprio run para gravar o estado
 
 ### Repository variables para cron
 
-O cron verifica a fila a cada quatro horas, mas fica bloqueado por padrão. A ativação agendada requer as duas variáveis abaixo com valor exato `true`:
+O cron verifica a fila a cada quatro horas, mas fica bloqueado por padrão. `AXADINHOS_AUTO_PUBLISH=true` é a trava geral. Além dela, ative somente o opt-in do canal desejado, com valor exato `true`:
 
-- `AXADINHOS_AUTO_PUBLISH` — trava geral;
+- `AXADINHOS_TELEGRAM_AUTO_PUBLISH` — opt-in agendado do Telegram;
 - `AXADINHOS_PINTEREST_AUTO_PUBLISH` — opt-in agendado do Pinterest.
 
-Um Secret configurado não liga o cron. O workflow processa no máximo uma oferta elegível por execução e aplica cooldown global. Revise todos os produtos **Ativos** e **Aprovados para publicação** antes de habilitar os opt-ins. WhatsApp, Instagram e TikTok não são alvos desse workflow.
+Durante a configuração inicial, mantenha as três variáveis ausentes ou falsas. Um Secret configurado não liga o cron. O workflow processa no máximo uma oferta elegível por execução e aplica cooldown global. Revise todos os produtos **Ativos** e **Aprovados para publicação** antes de habilitar os opt-ins. WhatsApp, Instagram e TikTok não são alvos desse workflow.
 
-Uma execução avulsa pelo formulário do Actions exige marcar `confirm_publish` e selecionar `publish_pinterest`. Ela pode criar conteúdo público real.
+Uma execução avulsa pelo formulário do Actions exige marcar `confirm_publish` e selecionar `publish_telegram`, `publish_pinterest` ou ambos. Ela pode criar conteúdo público real no(s) destino(s) selecionado(s).
 
 ## 3. Ordem segura de ativação
 
 1. Configure `github_token` no Streamlit e confira apenas o indicador de presença.
-2. Configure os Secrets Pinterest necessários e mantenha `pinterest_publish_enabled=false`.
+2. Configure somente os Secrets dos canais que pretende usar. Mantenha `telegram_publish_enabled=false` e `pinterest_publish_enabled=false` enquanto revisa os dados.
 3. Importe poucos links Amazon/EPN já gerados nos portais oficiais. Preencha os metadados manualmente; confira que o link tem tag/campid e não altere seus parâmetros.
 4. Confirme que a imagem/arte pode ser usada no Pinterest. Para eBay, obtenha a aprovação escrita EPN apropriada antes de marcar os campos de promoção ou mensageria.
 5. Salve os produtos; novos itens permanecem inativos e não aprovados. Prepare os formatos em **Anúncios** e verifique consentimento antes de compartilhar no WhatsApp.
 6. Ative e aprove manualmente somente produtos revisados.
-7. Habilite `pinterest_publish_enabled=true` apenas quando estiver pronto para um Pin real; o botão manual publica exclusivamente no Pinterest.
-8. Configure variáveis do Actions somente se desejar o cron automático de Pinterest.
+7. Ative o opt-in Streamlit do canal somente quando estiver pronto para uma publicação real. O botão da aba **Canais** mostra se o destino é Telegram, Pinterest ou ambos em sequência.
+8. Configure Secrets e variáveis do Actions somente se desejar publicação agendada; mantenha a trava geral e cada opt-in por canal desativados por padrão.
 
 ## 4. Diagnóstico rápido
 
@@ -85,6 +104,7 @@ Uma execução avulsa pelo formulário do Actions exige marcar `confirm_publish`
 - **Pin bloqueado:** confira nome, link afiliado, URL pública HTTPS da imagem, confirmação de direito de uso, Board ID e, para eBay, aprovação de promoção.
 - **Webhook WhatsApp desativado/incompleto:** confira `whatsapp_draft_webhook_enabled`, URL HTTPS, segredo HMAC e PIN administrativo nos Streamlit Secrets. O botão não envia mensagens e só aparece habilitado para produto ativo e aprovado.
 - **Webhook aceitou, mas não há mensagem:** comportamento esperado; o endpoint recebe somente um rascunho (`send=false`). Qualquer envio real deve ser implementado à parte pela WhatsApp Business Platform com opt-in e opt-out.
+- **Telegram indisponível:** confira `github_token`, `telegram_publish_enabled=true`, token, destino de canal/grupo e permissões do bot; o produto também precisa estar ativo, aprovado, elegível e fora do cooldown.
 - **Pinterest indisponível:** confira `github_token`, `pinterest_publish_enabled=true`, token e Board ID; o produto também precisa estar ativo, aprovado, elegível e fora do cooldown.
-- **Cron não publica:** confira as duas variáveis de ativação, Secrets, aprovação do produto e cooldown.
-- **Falha ambígua ou estado `revisar`:** confira no Pinterest se o Pin foi criado antes de alterar o estado; o sistema não tenta novamente automaticamente.
+- **Cron não publica:** confira a trava geral, o opt-in do canal, os Secrets, a aprovação do produto e o cooldown.
+- **Falha ambígua ou estado `revisar`:** confira no Telegram e/ou Pinterest se a publicação ocorreu antes de alterar o estado; o sistema não tenta novamente automaticamente.

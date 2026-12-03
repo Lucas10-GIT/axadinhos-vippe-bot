@@ -41,6 +41,13 @@ ENV_PINTEREST = {
     "PINTEREST_ACCESS_TOKEN": "test-pinterest-token",
     "PINTEREST_BOARD_ID": "123456789",
 }
+ENV_TELEGRAM = {
+    "PUBLISH_CONFIRMED": "true",
+    "TELEGRAM_PUBLISH_ENABLED": "true",
+    "GITHUB_TOKEN": "test-github-token",
+    "TELEGRAM_PUBLISHER_BOT_TOKEN": "123456:test-telegram-token",
+    "TELEGRAM_PUBLISHER_CHAT_ID": "@axadinhosvippe",
+}
 
 
 class FakeResponse:
@@ -61,10 +68,11 @@ class FakeResponse:
 class FakeSession:
     """In-memory GitHub and Pinterest APIs; no request leaves the test process."""
 
-    def __init__(self, frame=None, pinterest_error=False):
+    def __init__(self, frame=None, pinterest_error=False, telegram_error=False):
         self.frame = pd.DataFrame([ROW] if frame is None else frame).copy()
         self.sha = "sha-initial"
         self.pinterest_error = pinterest_error
+        self.telegram_error = telegram_error
         self.get_calls = []
         self.put_calls = []
         self.post_calls = []
@@ -90,11 +98,16 @@ class FakeSession:
 
     def post(self, url, **kwargs):
         self.post_calls.append((url, kwargs))
-        self.events.append("pinterest")
-        assert url == "https://api.pinterest.com/v5/pins"
-        if self.pinterest_error:
-            return FakeResponse({"message": "permission denied"}, status=403)
-        return FakeResponse({"id": "pin-789"})
+        if url == "https://api.pinterest.com/v5/pins":
+            self.events.append("pinterest")
+            if self.pinterest_error:
+                return FakeResponse({"message": "permission denied"}, status=403)
+            return FakeResponse({"id": "pin-789"})
+        assert url.endswith("/sendMessage")
+        self.events.append("telegram")
+        if self.telegram_error:
+            return FakeResponse({"ok": False}, status=403)
+        return FakeResponse({"ok": True, "result": {"message_id": 456}})
 
 
 def test_parse_bool_handles_secrets_and_csv_values():
@@ -106,6 +119,8 @@ def test_parse_bool_handles_secrets_and_csv_values():
 
 def test_enabled_channels_only_returns_explicit_pinterest_opt_in():
     assert publisher.enabled_channels({"PINTEREST_PUBLISH_ENABLED": "true"}) == ["pinterest"]
+    assert publisher.enabled_channels({"TELEGRAM_PUBLISH_ENABLED": "true"}) == ["telegram"]
+    assert publisher.enabled_channels({"TELEGRAM_PUBLISH_ENABLED": "true", "PINTEREST_PUBLISH_ENABLED": "true"}) == ["telegram", "pinterest"]
     assert publisher.enabled_channels({"PINTEREST_PUBLISH_ENABLED": "false"}) == []
     assert publisher._normalise_channels(["whatsapp", "instagram", "tiktok"]) == ()
 
@@ -190,6 +205,66 @@ def test_pinterest_publishes_once_with_original_affiliate_link_and_checkpoints()
     assert saved["frequencia_dias"] == 4
 
 
+def test_telegram_only_sends_approved_localized_offer_without_requiring_image():
+    text_only = {key: value for key, value in ROW.items() if key not in {"imagem_url", "imagem_autorizada"}}
+    session = FakeSession(frame=[text_only])
+    assert publisher.main(ENV_TELEGRAM, session=session, now=NOW) == 0
+    assert len(session.post_calls) == 1
+    url, request = session.post_calls[0]
+    assert url.endswith("/sendMessage")
+    assert request["json"]["chat_id"] == "@axadinhosvippe"
+    assert AFFILIATE_URL in request["json"]["text"]
+    assert "Como participante do Programa de Associados da Amazon" in request["json"]["text"]
+    assert session.events == ["get", "put", "telegram", "put", "put"]
+    saved = session.frame.iloc[0]
+    assert str(saved["telegram_message_id"]) == "456"
+    assert saved["telegram_status"] == "enviado"
+    assert saved["status_publicacao"] == "enviado"
+    assert saved["pinterest_status"] == "pendente"
+
+
+def test_telegram_and_pinterest_crosspost_sequentially_and_persist_each_receipt():
+    env = {**ENV_TELEGRAM, **ENV_PINTEREST}
+    env["PINTEREST_PUBLISH_ENABLED"] = "true"
+    session = FakeSession()
+    assert publisher.main(env, session=session, now=NOW) == 0
+    assert session.events == ["get", "put", "telegram", "put", "pinterest", "put", "put"]
+    saved = session.frame.iloc[0]
+    assert str(saved["telegram_message_id"]) == "456"
+    assert saved["telegram_status"] == "enviado"
+    assert saved["pinterest_pin_id"] == "pin-789"
+    assert saved["pinterest_status"] == "enviado"
+
+
+def test_crosspost_pinterest_failure_preserves_telegram_receipt_and_blocks_retry():
+    env = {**ENV_TELEGRAM, **ENV_PINTEREST}
+    env["PINTEREST_PUBLISH_ENABLED"] = "true"
+    session = FakeSession(pinterest_error=True)
+    with pytest.raises(RuntimeError, match="Pinterest não confirmou"):
+        publisher.main(env, session=session, now=NOW)
+
+    saved = session.frame.iloc[0]
+    assert str(saved["telegram_message_id"]) == "456"
+    assert saved["telegram_status"] == "enviado"
+    assert saved["pinterest_status"] == "revisar"
+    assert saved["status_publicacao"] == "revisar"
+    posts_before_retry = len(session.post_calls)
+    assert publisher.main(env, session=session, now=NOW + timedelta(days=1)) == 0
+    assert len(session.post_calls) == posts_before_retry
+
+
+def test_telegram_failure_marks_review_and_does_not_retry_automatically():
+    session = FakeSession(telegram_error=True)
+    with pytest.raises(RuntimeError, match="Telegram não confirmou") as error:
+        publisher.main(ENV_TELEGRAM, session=session, now=NOW)
+    assert "test-telegram-token" not in str(error.value)
+    assert session.frame.iloc[0]["telegram_status"] == "revisar"
+    assert session.frame.iloc[0]["status_publicacao"] == "revisar"
+    post_count = len(session.post_calls)
+    assert publisher.main(ENV_TELEGRAM, session=session, now=NOW + timedelta(days=1)) == 0
+    assert len(session.post_calls) == post_count
+
+
 def test_existing_pin_receipt_prevents_duplicate_post():
     sent = {
         **ROW,
@@ -256,7 +331,7 @@ def test_global_cooldown_blocks_before_any_social_post():
 def test_no_channel_opt_in_fails_before_github_or_platform_network():
     session = FakeSession()
     env = {**ENV_PINTEREST, "PINTEREST_PUBLISH_ENABLED": "false"}
-    with pytest.raises(RuntimeError, match="habilite explicitamente Pinterest"):
+    with pytest.raises(RuntimeError, match="habilite explicitamente pelo menos um canal"):
         publisher.main(env, session=session, now=NOW)
     assert not session.get_calls
     assert not session.post_calls

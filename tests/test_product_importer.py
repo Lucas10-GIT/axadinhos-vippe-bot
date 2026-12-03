@@ -49,6 +49,7 @@ def test_import_preserves_affiliate_url_and_creates_unapproved_manual_draft():
     assert amazon["ativo"] is False
     assert amazon["aprovado_publicacao"] is False
     assert amazon["imagem_autorizada"] is False
+    assert amazon["telegram_status"] == "pendente"
     assert amazon["pinterest_status"] == "pendente"
     assert ebay["link"] == EBAY
     assert ebay["programa"] == "ebay"

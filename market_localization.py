@@ -361,6 +361,14 @@ def build_localized_market_copies(row: Any, language_code: str | None = None) ->
         price_note,
         disclosure,
     ])
+    telegram = "\n\n".join([
+        strings["intro"],
+        *([callout] if callout and LANGUAGES[language]["base"] == "pt" else []),
+        short_name,
+        price_note,
+        disclosure,
+        link,
+    ])
     return {
         "country_code": country,
         "country_name": market_name(country),
@@ -371,6 +379,7 @@ def build_localized_market_copies(row: Any, language_code: str | None = None) ->
         "pinterest_title": name[:100],
         "pinterest_description": pinterest_description,
         "pinterest_link": link,
+        "telegram": telegram,
         "whatsapp": whatsapp,
         "whatsapp_warning": whatsapp_warning,
         "instagram": instagram,

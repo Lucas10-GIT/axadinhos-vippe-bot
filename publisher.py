@@ -1,8 +1,7 @@
-"""Pinterest-only publisher for the Axadinhos Vippe offer catalog.
+"""Publicador do Axadinhos Vippe para Telegram e Pinterest.
 
-Importing this module does not make network calls. Publishing requires an
-explicit Pinterest opt-in, PUBLISH_CONFIRMED=true, an approved product, and
-credentials passed through the execution environment.
+Importar este módulo não faz chamadas de rede. Cada canal exige opt-in próprio,
+PUBLISH_CONFIRMED=true, produto ativo/aprovado e credenciais por ambiente.
 """
 from __future__ import annotations
 
@@ -16,7 +15,6 @@ from typing import Any, Iterable
 import pandas as pd
 import requests
 
-from pinterest_publisher import PinterestPublisherError, build_pin_payload, send_pinterest_pin
 from affiliate_links import (
     affiliate_program,
     contains_amazon_price_claim,
@@ -24,6 +22,12 @@ from affiliate_links import (
     is_valid_https_url,
 )
 from market_localization import validate_market_context
+from pinterest_publisher import PinterestPublisherError, build_pin_payload, send_pinterest_pin
+from telegram_publisher import (
+    TelegramPublisherError,
+    build_telegram_payload,
+    send_telegram_message,
+)
 
 OWNER = "Lucas10-GIT"
 REPO = "axadinhos-vippe-bot"
@@ -31,7 +35,7 @@ BRANCH = "main"
 PATH = "data/products.csv"
 DEFAULT_FREQUENCY_DAYS = 3
 READY_STATUSES = {"", "pronto", "ready"}
-CHANNELS = ("pinterest",)
+CHANNELS = ("telegram", "pinterest")
 
 
 def headers(token: str) -> dict[str, str]:
@@ -82,7 +86,7 @@ def parse_utc(value: Any) -> datetime | None:
 
 
 def publication_cooldown_until(df: pd.DataFrame, hours: int = 4) -> datetime | None:
-    """Return the earliest next global publication time, if recorded."""
+    """Return the earliest next global publication time, if one is recorded."""
     if "ultima_publicacao" not in df.columns:
         return None
     published = [
@@ -101,26 +105,38 @@ def _display(value: Any, fallback: str = "") -> str:
     return text or fallback
 
 
-def is_publishable(row: Any) -> bool:
-    """Require a reviewed market route, valid affiliate URL, and authorized image."""
+def is_publishable(row: Any, channel: str = "pinterest") -> bool:
+    """Check shared affiliate/market rules plus channel-specific requirements."""
     program = affiliate_program(row.get("link"))
     name = _display(row.get("nome"))
-    return bool(
-        name
-        and is_valid_affiliate_link(row.get("link"))
-        and not validate_market_context(row)
-        and not (program == "amazon" and contains_amazon_price_claim(name))
-        and is_valid_https_url(row.get("imagem_url"))
-        and parse_bool(row.get("imagem_autorizada", False), default=False)
-        and (program != "ebay" or parse_bool(row.get("epn_promocao_aprovada", False), default=False))
-    )
+    if (
+        not name
+        or not is_valid_affiliate_link(row.get("link"))
+        or validate_market_context(row)
+        or (program == "amazon" and contains_amazon_price_claim(name))
+        or (program == "ebay" and not parse_bool(row.get("epn_promocao_aprovada", False), default=False))
+    ):
+        return False
+    if channel == "telegram":
+        return True
+    if channel == "pinterest":
+        return bool(
+            is_valid_https_url(row.get("imagem_url"))
+            and parse_bool(row.get("imagem_autorizada", False), default=False)
+        )
+    return False
 
 
 def enabled_channels(environ: Any) -> list[str]:
-    """Return only Pinterest when its explicit opt-in is enabled."""
+    """Return only destinations whose independent opt-in is explicitly enabled."""
+    variables = {
+        "telegram": "TELEGRAM_PUBLISH_ENABLED",
+        "pinterest": "PINTEREST_PUBLISH_ENABLED",
+    }
     return [
-        "pinterest"
-    ] if parse_bool(environ.get("PINTEREST_PUBLISH_ENABLED", False), default=False) else []
+        channel for channel in CHANNELS
+        if parse_bool(environ.get(variables[channel], False), default=False)
+    ]
 
 
 def _normalise_channels(channels: Iterable[str] | None) -> tuple[str, ...]:
@@ -132,17 +148,20 @@ def _channel_state(row: Any, channel: str) -> str:
     return _display(row.get(f"{channel}_status"), "pendente").casefold()
 
 
+def _channel_has_receipt(row: Any, channel: str) -> bool:
+    id_column = "telegram_message_id" if channel == "telegram" else "pinterest_pin_id"
+    return bool(_display(row.get(id_column)))
+
+
 def is_due(
     row: Any,
     now: datetime | None = None,
     channels: Iterable[str] | None = None,
 ) -> bool:
-    """Check approval, Pinterest state, and per-product frequency."""
+    """Check approval, pending destinations, channel eligibility and frequency."""
     if not parse_bool(row.get("ativo", True)):
         return False
     if not parse_bool(row.get("aprovado_publicacao", False), default=False):
-        return False
-    if not is_publishable(row):
         return False
 
     targets = _normalise_channels(channels)
@@ -151,16 +170,18 @@ def is_due(
     states = [_channel_state(row, channel) for channel in targets]
     if any(state not in {"pendente", "enviado"} for state in states):
         return False
-    if not any(state == "pendente" for state in states):
+    pending = [channel for channel in targets if _channel_state(row, channel) == "pendente"]
+    if not pending or any(not is_publishable(row, channel) for channel in pending):
         return False
 
     status = _display(row.get("status_publicacao"), "pronto").casefold()
-    if status == "enviado":
-        # A completed record cannot be sent again; the channel receipt is the
-        # authoritative idempotency guard for this single-channel publisher.
+    completing_crosspost = status == "enviado"
+    if status not in READY_STATUSES and not completing_crosspost:
         return False
-    if status not in READY_STATUSES:
-        return False
+    if completing_crosspost:
+        # A previously completed channel can finish a separately-enabled
+        # cross-post, while the global cooldown in main still applies.
+        return True
 
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None:
@@ -189,11 +210,9 @@ def rank_candidates(
     now: datetime | None = None,
     channels: Iterable[str] | None = None,
 ) -> list[tuple[Any, Any]]:
-    """Return eligible products in the same priority order used by publishing."""
+    """Return eligible products in publication-priority order."""
     candidates = [
-        (index, row)
-        for index, row in df.iterrows()
-        if is_due(row, now, channels)
+        (index, row) for index, row in df.iterrows() if is_due(row, now, channels)
     ]
     return sorted(candidates, key=lambda item: score(item[1]), reverse=True)
 
@@ -260,20 +279,26 @@ def _ensure_state_columns(df: pd.DataFrame) -> pd.DataFrame:
         "ultima_publicacao": "",
         "proxima_publicacao": "",
         "ultima_tentativa": "",
+        "telegram_status": "pendente",
+        "telegram_message_id": "",
         "pinterest_status": "pendente",
         "pinterest_pin_id": "",
     }
     for column, default in defaults.items():
         if column not in df.columns:
             df[column] = default
-        df[column] = df[column].astype("object")
-        df[column] = df[column].where(df[column].notna(), default)
-    df["pinterest_status"] = df["pinterest_status"].astype(str).str.strip().str.casefold()
+        df[column] = df[column].astype("object").where(df[column].notna(), default)
+    for channel, receipt in (("telegram", "telegram_message_id"), ("pinterest", "pinterest_pin_id")):
+        df[f"{channel}_status"] = df[f"{channel}_status"].astype(str).str.strip().str.casefold()
+        for row_index, stored_row in df.iterrows():
+            if _display(stored_row.get(receipt)):
+                df.at[row_index, f"{channel}_status"] = "enviado"
+    # Legacy global completion without a destination receipt is ambiguous.
     for row_index, stored_row in df.iterrows():
-        if _display(stored_row.get("pinterest_pin_id")):
-            df.at[row_index, "pinterest_status"] = "enviado"
         status = _display(stored_row.get("status_publicacao"), "pronto").casefold()
-        if status == "enviado" and not _display(stored_row.get("pinterest_pin_id")):
+        if status == "enviado" and not any(
+            _channel_has_receipt(stored_row, channel) for channel in CHANNELS
+        ):
             df.at[row_index, "status_publicacao"] = "revisar"
     return df
 
@@ -281,11 +306,13 @@ def _ensure_state_columns(df: pd.DataFrame) -> pd.DataFrame:
 def _persist_review(
     df: pd.DataFrame,
     index: Any,
+    channel: str | None,
     token: str,
     sha: str,
     session: Any,
 ) -> str:
-    df.at[index, "pinterest_status"] = "revisar"
+    if channel:
+        df.at[index, f"{channel}_status"] = "revisar"
     df.at[index, "status_publicacao"] = "revisar"
     return save(token, df, sha, session)
 
@@ -302,18 +329,25 @@ def main(
 
     channels = enabled_channels(env)
     if not channels:
-        raise RuntimeError("Publicação bloqueada: habilite explicitamente Pinterest.")
+        raise RuntimeError("Publicação bloqueada: habilite explicitamente pelo menos um canal.")
 
     github_token = env.get("GH_AUTOMATION_TOKEN") or env.get("GITHUB_TOKEN")
-    pinterest_token = env.get("PINTEREST_ACCESS_TOKEN")
-    pinterest_board_id = env.get("PINTEREST_BOARD_ID")
-    missing = [
-        name for name, value in (
-            ("GH_AUTOMATION_TOKEN ou GITHUB_TOKEN", github_token),
+    telegram_token = env.get("TELEGRAM_PUBLISHER_BOT_TOKEN") if "telegram" in channels else ""
+    telegram_chat_id = env.get("TELEGRAM_PUBLISHER_CHAT_ID") if "telegram" in channels else ""
+    pinterest_token = env.get("PINTEREST_ACCESS_TOKEN") if "pinterest" in channels else ""
+    pinterest_board_id = env.get("PINTEREST_BOARD_ID") if "pinterest" in channels else ""
+    required = [("GH_AUTOMATION_TOKEN ou GITHUB_TOKEN", github_token)]
+    if "telegram" in channels:
+        required.extend([
+            ("TELEGRAM_PUBLISHER_BOT_TOKEN", telegram_token),
+            ("TELEGRAM_PUBLISHER_CHAT_ID", telegram_chat_id),
+        ])
+    if "pinterest" in channels:
+        required.extend([
             ("PINTEREST_ACCESS_TOKEN", pinterest_token),
             ("PINTEREST_BOARD_ID", pinterest_board_id),
-        ) if not value
-    ]
+        ])
+    missing = [name for name, value in required if not value]
     if missing:
         raise RuntimeError("Secrets ausentes: " + ", ".join(missing))
 
@@ -348,51 +382,57 @@ def main(
         selected_row = df.loc[selected_index]
         if not is_due(selected_row, current, channels):
             raise RuntimeError(
-                "Publicação bloqueada: o produto deve estar ativo, aprovado, pronto e elegível para Pinterest."
+                "Publicação bloqueada: o produto deve estar ativo, aprovado, pronto e elegível para os canais habilitados."
             )
         candidate = (selected_index, selected_row)
 
     if candidate is None:
-        print("Nenhum produto ativo, aprovado, válido e elegível para Pinterest.")
+        print("Nenhum produto ativo, aprovado, válido e elegível para os canais habilitados.")
         return 0
 
     index, row = candidate
-    if _channel_state(row, "pinterest") == "revisar":
-        df.at[index, "status_publicacao"] = "revisar"
-        save(github_token, df, sha, session)
-        raise RuntimeError("Pinterest aguarda revisão manual antes de novo envio.")
-
-    state = _channel_state(row, "pinterest")
-    if state not in {"pendente", "enviado"}:
-        _persist_review(df, index, github_token, sha, session)
-        raise RuntimeError("Estado Pinterest desconhecido; revise antes de publicar.")
-    if state == "enviado":
-        print("O produto já tem recibo de Pin; nenhuma republicação foi feita.")
+    pending_channels = [channel for channel in channels if _channel_state(row, channel) == "pendente"]
+    if not pending_channels:
+        print("Os canais habilitados já registram envio; nenhuma republicação foi feita.")
         return 0
 
+    # Validate every pending destination before making the first public post.
+    current_channel = ""
     try:
-        build_pin_payload(row, pinterest_board_id)
-    except PinterestPublisherError as exc:
+        for current_channel in pending_channels:
+            if current_channel == "telegram":
+                build_telegram_payload(row, telegram_chat_id)
+            else:
+                build_pin_payload(row, pinterest_board_id)
+    except (TelegramPublisherError, PinterestPublisherError) as exc:
         try:
-            _persist_review(df, index, github_token, sha, session)
+            _persist_review(df, index, current_channel, github_token, sha, session)
         except Exception as save_exc:
             raise RuntimeError(
-                "Pré-validação falhou e não foi possível registrar a revisão. "
-                + _redact(save_exc, github_token, pinterest_token)
+                "Pré-validação falhou antes de qualquer publicação; não foi possível registrar a revisão. "
+                + _redact(save_exc, github_token, telegram_token, pinterest_token)
             ) from None
-        raise RuntimeError("Pré-validação do Pinterest falhou; nenhum Pin foi criado. " + str(exc)) from None
+        raise RuntimeError(
+            f"Pré-validação de {current_channel.title()} falhou; nenhum canal foi publicado. " + str(exc)
+        ) from None
 
-    # Reserve the product in GitHub before making any external request.
+    # Reserve before external requests, then persist each destination receipt
+    # before continuing to the next one. Ambiguous failures require human review.
     df.at[index, "status_publicacao"] = "enviando"
     df.at[index, "ultima_tentativa"] = current.isoformat()
     checkpoint_sha = save(github_token, df, sha, session)
-
+    current_channel = ""
     try:
-        result = send_pinterest_pin(row, pinterest_token, pinterest_board_id, session)
-        df.at[index, "pinterest_pin_id"] = str(result["id"])
-        df.at[index, "pinterest_status"] = "enviado"
-        df.at[index, "ultima_publicacao"] = current.isoformat()
-        checkpoint_sha = save(github_token, df, checkpoint_sha, session)
+        for current_channel in pending_channels:
+            if current_channel == "telegram":
+                result = send_telegram_message(row, telegram_token, telegram_chat_id, session)
+                df.at[index, "telegram_message_id"] = str(result["message_id"])
+            else:
+                result = send_pinterest_pin(row, pinterest_token, pinterest_board_id, session)
+                df.at[index, "pinterest_pin_id"] = str(result["id"])
+            df.at[index, f"{current_channel}_status"] = "enviado"
+            df.at[index, "ultima_publicacao"] = current.isoformat()
+            checkpoint_sha = save(github_token, df, checkpoint_sha, session)
 
         frequency = publication_frequency(row)
         df.at[index, "status_publicacao"] = "enviado"
@@ -400,25 +440,26 @@ def main(
         df.at[index, "proxima_publicacao"] = (current + timedelta(days=frequency)).isoformat()
         save(github_token, df, checkpoint_sha, session)
     except Exception as exc:
-        if _channel_state(df.loc[index], "pinterest") != "enviado":
-            df.at[index, "pinterest_status"] = "revisar"
+        if current_channel and _channel_state(df.loc[index], current_channel) != "enviado":
+            df.at[index, f"{current_channel}_status"] = "revisar"
         df.at[index, "status_publicacao"] = "revisar"
         try:
             save(github_token, df, checkpoint_sha, session)
         except Exception as save_exc:
             raise RuntimeError(
-                "Falha no envio e no registro do estado; o produto permanece bloqueado para revisão. "
-                + _redact(save_exc, github_token, pinterest_token)
+                "Falha na publicação e no registro do estado; o produto permanece bloqueado para revisão. "
+                + _redact(save_exc, github_token, telegram_token, pinterest_token)
             ) from None
         raise RuntimeError(
-            "Pinterest não confirmou o envio; produto marcado para revisão manual. "
-            + _redact(exc, github_token, pinterest_token)
+            f"{current_channel.title() or 'Canal'} não confirmou o envio; produto marcado para revisão manual. "
+            + _redact(exc, github_token, telegram_token, pinterest_token)
         ) from None
 
     frequency = publication_frequency(row)
+    channel_names = " + ".join(channel.title() for channel in pending_channels)
     print(
-        f"Publicado no Pinterest: {_display(row.get('nome'), 'produto sem nome')} | "
-        f"próxima publicação após {frequency} dias"
+        f"Publicado: {_display(row.get('nome'), 'produto sem nome')} | "
+        f"destino(s): {channel_names} | próxima publicação após {frequency} dias"
     )
     return 0
 
@@ -433,6 +474,7 @@ if __name__ == "__main__":
                 exc,
                 os.environ.get("GH_AUTOMATION_TOKEN"),
                 os.environ.get("GITHUB_TOKEN"),
+                os.environ.get("TELEGRAM_PUBLISHER_BOT_TOKEN"),
                 os.environ.get("PINTEREST_ACCESS_TOKEN"),
             )
         )

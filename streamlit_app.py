@@ -37,6 +37,7 @@ from publisher import (
     score,
 )
 from pinterest_publisher import PinterestPublisherError, build_pin_payload
+from telegram_publisher import TelegramPublisherError, build_telegram_payload
 from social_copy import SocialCopyError, build_manual_copies
 from spreadsheet_exports import build_exports
 from whatsapp_webhook import (
@@ -56,7 +57,8 @@ COLS = [
     "ativo", "aprovado_publicacao", "imagem_autorizada", "epn_promocao_aprovada",
     "epn_mensageria_aprovada", "status_publicacao", "frequencia_dias",
     "cliques", "pedidos", "comissao_estimada", "ultima_publicacao",
-    "proxima_publicacao", "ultima_tentativa", "pinterest_status", "pinterest_pin_id",
+    "proxima_publicacao", "ultima_tentativa", "telegram_status", "telegram_message_id",
+    "pinterest_status", "pinterest_pin_id",
 ]
 
 st.set_page_config(page_title="Axadinhos Vippe", page_icon="👑", layout="wide")
@@ -80,7 +82,8 @@ def clean(df):
         "status_publicacao": "pronto", "frequencia_dias": 3,
         "cliques": 0, "pedidos": 0, "comissao_estimada": 0,
         "ultima_publicacao": "", "proxima_publicacao": "",
-        "ultima_tentativa": "", "pinterest_status": "pendente", "pinterest_pin_id": "",
+        "ultima_tentativa": "", "telegram_status": "pendente", "telegram_message_id": "",
+        "pinterest_status": "pendente", "pinterest_pin_id": "",
     }
     for column, default in defaults.items():
         if column not in df.columns:
@@ -121,10 +124,13 @@ def clean(df):
         df[column] = df[column].map(lambda value: parse_bool(value, default=False))
     df["status_publicacao"] = df["status_publicacao"].fillna("pronto").astype(str).str.strip().str.casefold()
     df["chamada"] = df["chamada"].fillna("").astype(str)
+    df["telegram_status"] = df["telegram_status"].fillna("pendente").astype(str).str.strip().str.casefold()
+    df.loc[df["telegram_message_id"].fillna("").astype(str).str.strip().ne(""), "telegram_status"] = "enviado"
     df["pinterest_status"] = df["pinterest_status"].fillna("pendente").astype(str).str.strip().str.casefold()
     df.loc[df["pinterest_pin_id"].fillna("").astype(str).str.strip().ne(""), "pinterest_status"] = "enviado"
     no_channel_receipt = (
         df["status_publicacao"].eq("enviado")
+        & df["telegram_message_id"].fillna("").astype(str).str.strip().eq("")
         & df["pinterest_pin_id"].fillna("").astype(str).str.strip().eq("")
     )
     df.loc[no_channel_receipt, "status_publicacao"] = "revisar"
@@ -210,9 +216,10 @@ with panel:
 
     with st.container(border=True):
         st.markdown("**Atividade registrada**")
-        clicks_col, orders_col, pinterest_col = st.columns(3)
+        clicks_col, orders_col, telegram_col, pinterest_col = st.columns(4)
         clicks_col.metric("Cliques", dashboard["clicks"])
         orders_col.metric("Pedidos", dashboard["orders"])
+        telegram_col.metric("Mensagens Telegram", dashboard.get("telegram_messages", 0))
         pinterest_col.metric("Pins Pinterest", dashboard["pinterest_pins"])
 
     attention_col, performance_col = st.columns([1, 1.25], gap="large")
@@ -349,7 +356,7 @@ with products:
     preview_columns = [
         "id", "programa", "market_country", "ad_language", "market_reviewed",
         "nome", "categoria", "preco", "link", "ativo", "aprovado_publicacao",
-        "status_publicacao", "pinterest_status", "cliques", "pedidos",
+        "status_publicacao", "telegram_status", "pinterest_status", "cliques", "pedidos",
     ]
     st.dataframe(
         catalog_view[preview_columns],
@@ -421,10 +428,13 @@ with products:
             "pinterest_status": st.column_config.SelectboxColumn(
                 "Status Pinterest", options=["pendente", "enviado", "revisar"]
             ),
+            "telegram_status": st.column_config.SelectboxColumn(
+                "Status Telegram", options=["pendente", "enviado", "revisar"]
+            ),
             "frequencia_dias": st.column_config.NumberColumn("Dias", min_value=1, max_value=30),
             "comissao_estimada": st.column_config.NumberColumn("Comissão", format="R$ %.2f"),
         },
-        disabled=["id", "programa", "ultima_publicacao", "proxima_publicacao", "ultima_tentativa", "pinterest_pin_id"],
+        disabled=["id", "programa", "ultima_publicacao", "proxima_publicacao", "ultima_tentativa", "telegram_message_id", "pinterest_pin_id"],
     )
     edited = clean(edited)
     previous_by_id = {
@@ -600,8 +610,8 @@ with markets_tab:
                     f"Rascunhos preparados para {localized['country_name']} em {localized['language_name']}. "
                     "Revise os textos e as regras locais antes de compartilhar."
                 )
-                pinterest_market, whatsapp_market, instagram_market, tiktok_market = st.tabs([
-                    "Pinterest", "WhatsApp", "Instagram", "TikTok"
+                pinterest_market, telegram_market, whatsapp_market, instagram_market, tiktok_market = st.tabs([
+                    "Pinterest", "Telegram", "WhatsApp", "Instagram", "TikTok"
                 ])
                 with pinterest_market:
                     st.markdown("**Título (mantido como cadastrado)**")
@@ -610,6 +620,9 @@ with markets_tab:
                     st.code(localized["pinterest_description"], language=None)
                     st.markdown("**Link de destino original**")
                     st.code(localized["pinterest_link"], language=None)
+                with telegram_market:
+                    st.caption("Rascunho localizado com aviso de afiliado e URL original; a publicação exige opt-in e aprovação.")
+                    st.code(localized["telegram"], language=None)
                 with whatsapp_market:
                     if localized["whatsapp"]:
                         st.code(localized["whatsapp"], language=None)
@@ -662,8 +675,9 @@ with ads:
         except SocialCopyError as exc:
             st.warning(str(exc))
         else:
-            pinterest_tab, whatsapp_tab, instagram_tab, tiktok_tab = st.tabs([
+            pinterest_tab, telegram_tab, whatsapp_tab, instagram_tab, tiktok_tab = st.tabs([
                 "Pinterest — Pin linkado",
+                "Telegram — mensagem",
                 "WhatsApp — mensagem",
                 "Instagram — legenda",
                 "TikTok — texto manual",
@@ -684,6 +698,12 @@ with ads:
                     "Board ID, credenciais e publicação manual habilitada. Prefira Pins originais e evite repetir "
                     "conteúdo afiliado ou publicar em grande volume."
                 )
+            with telegram_tab:
+                st.caption(
+                    "Prévia para o destino Telegram configurado. O texto preserva o link afiliado e a divulgação comercial; "
+                    "o envio real só ocorre na aba Canais, após ativação explícita e revisão do produto."
+                )
+                st.code(manual_copies["telegram"], language=None)
             with whatsapp_tab:
                 st.caption("Mensagem curta com link original. Compartilhe apenas com quem consentiu e respeite pedidos para parar.")
                 if manual_copies["whatsapp"]:
@@ -769,14 +789,13 @@ with ads:
 with channels_tab:
     st.subheader("📣 Canais")
     st.write(
-        "WhatsApp, Instagram e TikTok têm formatos copiáveis. O webhook opcional do WhatsApp só encaminha "
-        "um rascunho aprovado para um endpoint seu; não envia mensagens. Instagram e TikTok continuam sem APIs conectadas."
+        "Telegram e Pinterest podem publicar somente em destinos configurados e habilitados explicitamente. "
+        "WhatsApp, Instagram e TikTok continuam com preparação manual; o webhook opcional do WhatsApp apenas encaminha rascunhos."
     )
-    with st.container(border=True):
-        st.markdown("**Preparação manual disponível**")
-        st.write("WhatsApp: mensagem curta com link original; compartilhe somente com quem consentiu em receber ofertas.")
-        st.write("Instagram: legenda com CTA para a bio; a URL original aparece separada para atualização manual do perfil.")
-        st.write("TikTok: texto compacto com CTA para o perfil; a URL fica separada e a divulgação comercial deve ser ativada no app.")
+    st.info(
+        "Telegram publica no único canal/grupo configurado, não envia mensagens diretas em massa. "
+        "Use apenas um destino que você administra ou tem autorização para publicar, e respeite consentimento e regras da plataforma."
+    )
 
     whatsapp_hook_enabled = parse_bool(secret("whatsapp_draft_webhook_enabled", False), default=False)
     whatsapp_hook_url = secret("whatsapp_draft_webhook_url")
@@ -789,8 +808,8 @@ with channels_tab:
     )
     with st.expander("Webhook opcional de rascunho WhatsApp"):
         st.caption(
-            "É um handoff manual de rascunho, não o webhook oficial de eventos da Meta e não uma conexão de envio. "
-            "O endpoint deve verificar HMAC e Idempotency-Key e respeitar send=false. Não será executado pelo cron."
+            "É um handoff manual de rascunho, não o webhook oficial da Meta e não envia mensagens. "
+            "O endpoint deve verificar HMAC/Idempotency-Key e respeitar send=false. Não será executado pelo cron."
         )
         st.code(
             'whatsapp_draft_webhook_enabled = false\n'
@@ -801,30 +820,36 @@ with channels_tab:
         )
         st.write(
             "Estado do webhook:",
-            (
-                "Ativo; campos mínimos presentes, URL validada no clique"
-                if whatsapp_hook_enabled and hook_ready
-                else "Desativado ou incompleto"
-            ),
+            "Ativo; campos mínimos presentes, URL validada no clique" if whatsapp_hook_enabled and hook_ready
+            else "Desativado ou incompleto",
         )
         st.info(
-            "A URL, a chave HMAC e o PIN administrativo são lidos apenas dos Secrets e nunca exibidos. "
-            "O PIN protege a ação no app público; use um valor aleatório privado com ao menos 16 caracteres. Configure somente um endpoint que você controla. "
-            "Nenhum telefone, contato ou consentimento individual é enviado no payload."
+            "URL, chave HMAC e PIN são lidos somente dos Secrets e nunca exibidos. Configure apenas um endpoint que você controla; "
+            "nenhum telefone ou lista de contatos é enviado."
         )
 
     github_token = secret("github_token")
+    telegram_token = secret("telegram_publisher_bot_token")
+    telegram_chat_id = secret("telegram_publisher_chat_id")
+    telegram_enabled = parse_bool(secret("telegram_publish_enabled", False), default=False)
     pinterest_token = secret("pinterest_access_token")
     pinterest_board_id = secret("pinterest_board_id")
     pinterest_enabled = parse_bool(secret("pinterest_publish_enabled", False), default=False)
 
-    st.divider()
-    st.subheader("Pinterest — Pin linkado")
-    st.caption("Este é o único canal conectado para publicação real. Cada Pin leva ao link afiliado original. O botão cria conteúdo público, sem modo de teste.")
-    st.write("GitHub — acesso à base:", "✅" if github_token else "❌")
-    st.write("Pinterest — OAuth token:", "✅" if pinterest_token else "❌")
-    st.write("Pinterest — Board ID:", "✅" if pinterest_board_id else "❌")
-    st.write("Pinterest — publicação manual habilitada:", "✅" if pinterest_enabled else "⏸️")
+    with st.expander("Configurar Telegram nos Streamlit Secrets"):
+        st.caption(
+            "Crie/seleciona o bot pelo @BotFather, mantenha o token privado e adicione o bot ao canal/grupo autorizado com permissão para publicar. "
+            "Não use tokens antigos se estiver criando um bot novo."
+        )
+        st.code(
+            'telegram_publisher_bot_token = "TOKEN_DO_BOT_TELEGRAM"\n'
+            'telegram_publisher_chat_id = "@SEU_CANAL_OU_ID_NUMERICO"\n'
+            'telegram_publish_enabled = false',
+            language="toml",
+        )
+        st.write("Telegram — token presente:", "✅" if telegram_token else "❌")
+        st.write("Telegram — destino presente:", "✅" if telegram_chat_id else "❌")
+        st.write("Telegram — publicação manual:", "✅" if telegram_enabled else "⏸️")
 
     with st.expander("Configurar Pinterest nos Streamlit Secrets"):
         st.caption("Adicione as credenciais em Manage app → Settings → Secrets. Não cole tokens no chat, na planilha nem no código.")
@@ -834,22 +859,28 @@ with channels_tab:
             'pinterest_publish_enabled = false',
             language="toml",
         )
+        st.write("Pinterest — token OAuth:", "✅" if pinterest_token else "❌")
+        st.write("Pinterest — Board ID:", "✅" if pinterest_board_id else "❌")
+        st.write("Pinterest — publicação manual:", "✅" if pinterest_enabled else "⏸️")
 
     if not github_token:
-        st.warning("Publicação bloqueada: configure github_token para salvar o estado no CSV do GitHub.")
-    if not pinterest_enabled:
-        st.info("A publicação manual do Pinterest está desativada por padrão. Habilite-a somente quando estiver pronto para criar Pins reais.")
+        st.warning("Publicação bloqueada: configure github_token para salvar recibos e estados no CSV do GitHub.")
+    if telegram_enabled and (not telegram_token or not telegram_chat_id):
+        st.warning("Telegram está habilitado, mas faltam telegram_publisher_bot_token e/ou telegram_publisher_chat_id.")
     if pinterest_enabled and (not pinterest_token or not pinterest_board_id):
-        st.warning("Pinterest foi habilitado, mas faltam pinterest_access_token e/ou pinterest_board_id nos Secrets.")
+        st.warning("Pinterest está habilitado, mas faltam pinterest_access_token e/ou pinterest_board_id.")
 
-    requested_channels = enabled_channels({"PINTEREST_PUBLISH_ENABLED": pinterest_enabled})
+    requested_channels = enabled_channels({
+        "TELEGRAM_PUBLISH_ENABLED": telegram_enabled,
+        "PINTEREST_PUBLISH_ENABLED": pinterest_enabled,
+    })
     if len(df):
         product_labels = {
             f"{int(row['id'])} — {row['nome']}": index
             for index, row in df.iterrows()
         }
         selected_label = st.selectbox(
-            "Produto para publicação no Pinterest",
+            "Produto para publicação",
             list(product_labels),
             key="channel_product_select",
         )
@@ -864,55 +895,76 @@ with channels_tab:
         cooldown_active = cooldown_until is not None and now < cooldown_until
 
         preflight_errors = []
-        if requested_channels and pinterest_token and pinterest_board_id and product_is_approved:
-            try:
-                build_pin_payload(selected_row, str(pinterest_board_id))
-            except PinterestPublisherError as exc:
-                preflight_errors.append("Pinterest: " + str(exc))
+        credentials_ready = bool(requested_channels)
+        for channel in requested_channels:
+            if channel == "telegram":
+                credentials_ready = credentials_ready and bool(telegram_token and telegram_chat_id)
+                if telegram_token and telegram_chat_id and product_is_approved and selected_row.get("telegram_status") == "pendente":
+                    try:
+                        build_telegram_payload(selected_row, str(telegram_chat_id))
+                    except TelegramPublisherError as exc:
+                        preflight_errors.append("Telegram: " + str(exc))
+            else:
+                credentials_ready = credentials_ready and bool(pinterest_token and pinterest_board_id)
+                if pinterest_token and pinterest_board_id and product_is_approved and selected_row.get("pinterest_status") == "pendente":
+                    try:
+                        build_pin_payload(selected_row, str(pinterest_board_id))
+                    except PinterestPublisherError as exc:
+                        preflight_errors.append("Pinterest: " + str(exc))
 
-        channel_credentials_ready = bool(requested_channels and pinterest_token and pinterest_board_id)
         can_publish = bool(
-            github_token
-            and channel_credentials_ready
-            and product_is_approved
-            and product_is_due
-            and not cooldown_active
-            and not preflight_errors
+            github_token and credentials_ready and product_is_approved and product_is_due
+            and not cooldown_active and not preflight_errors
         )
-
         if not product_is_approved:
-            st.warning("Publicação bloqueada: ative e aprove este produto somente depois de revisar nome, preço, imagem e link.")
+            st.warning("Publicação bloqueada: revise e ative o produto, depois aprove-o manualmente.")
         elif requested_channels and not product_is_due:
-            st.warning("Este produto ainda não está elegível. Confira aprovação, estado Pinterest e frequência na tabela.")
+            st.warning("Produto ainda não elegível. Confira mercado/link, status por canal, aprovação e frequência.")
         if cooldown_active:
             st.info(f"Intervalo global mínimo de quatro horas ativo até {cooldown_until.isoformat()}.")
         for error in preflight_errors:
-            st.warning("Pré-validação bloqueou a publicação antes do envio. " + error)
+            st.warning("Pré-validação bloqueou a ação antes de qualquer envio. " + error)
+        if not requested_channels:
+            st.info("Telegram e Pinterest começam desativados. Habilite apenas o canal que deseja usar nos Streamlit Secrets.")
 
-        if can_publish:
-            st.caption("Destino: Pinterest. A ação cria um Pin público com a URL original de afiliado e registra o recibo no CSV.")
-        button_label = "🚀 Criar Pin linkado no Pinterest" if requested_channels else "🔒 Habilite a publicação do Pinterest"
+        if requested_channels == ["telegram"]:
+            button_label = "🚀 Publicar somente no Telegram"
+            destination_label = "Telegram"
+        elif requested_channels == ["pinterest"]:
+            button_label = "🚀 Criar Pin linkado no Pinterest"
+            destination_label = "Pinterest"
+        elif requested_channels:
+            button_label = "🚀 Publicar no Telegram + Pinterest (sequencial)"
+            destination_label = "Telegram + Pinterest, em sequência"
+        else:
+            button_label = "🔒 Habilite Telegram ou Pinterest"
+            destination_label = "Nenhum canal habilitado"
+        if requested_channels:
+            st.caption(
+                f"Destino: {destination_label}. Produtos precisam estar ativos/aprovados e a publicação gera conteúdo público. "
+                "Cada resultado é gravado no CSV antes do próximo canal; falhas ambíguas exigem revisão manual."
+            )
+
         if st.button(button_label, type="primary", disabled=not can_publish):
             publish_env = {
                 "PUBLISH_CONFIRMED": "true",
                 "GH_AUTOMATION_TOKEN": str(github_token),
                 "GITHUB_TOKEN": str(github_token),
+                "TELEGRAM_PUBLISH_ENABLED": str(telegram_enabled).lower(),
+                "TELEGRAM_PUBLISHER_BOT_TOKEN": str(telegram_token or ""),
+                "TELEGRAM_PUBLISHER_CHAT_ID": str(telegram_chat_id or ""),
                 "PINTEREST_PUBLISH_ENABLED": str(pinterest_enabled).lower(),
                 "PINTEREST_ACCESS_TOKEN": str(pinterest_token or ""),
                 "PINTEREST_BOARD_ID": str(pinterest_board_id or ""),
             }
             try:
-                publish_offer(
-                    environ=publish_env,
-                    session=requests,
-                    product_id=selected_row["id"],
-                )
-                st.success("Pin criado no Pinterest e estado registrado na base do GitHub.")
+                publish_offer(environ=publish_env, session=requests, product_id=selected_row["id"])
+                st.success(f"Publicação concluída em {destination_label}; recibo(s) salvo(s) na base do GitHub.")
                 st.rerun()
             except Exception as exc:
                 st.error(
                     "Publicação bloqueada ou falhou: "
-                    + redact_secrets(exc, github_token, pinterest_token)
+                    + redact_secrets(exc, github_token, telegram_token, pinterest_token)
                 )
     else:
         st.info("Cadastre produtos primeiro.")

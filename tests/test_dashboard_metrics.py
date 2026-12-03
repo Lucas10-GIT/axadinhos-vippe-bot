@@ -21,6 +21,7 @@ BASE = {
     "aprovado_publicacao": True,
     "imagem_autorizada": True,
     "status_publicacao": "pronto",
+    "telegram_status": "pendente",
     "pinterest_status": "pendente",
     "cliques": 20,
     "pedidos": 1,
@@ -30,7 +31,7 @@ BASE = {
 
 def test_dashboard_kpis_count_real_catalog_activity_and_attention():
     frame = pd.DataFrame([
-        {**BASE, "id": 1, "pinterest_status": "enviado"},
+        {**BASE, "id": 1, "telegram_status": "enviado", "pinterest_status": "enviado"},
         {
             **BASE,
             "id": 2,
@@ -38,6 +39,7 @@ def test_dashboard_kpis_count_real_catalog_activity_and_attention():
             "ativo": False,
             "aprovado_publicacao": False,
             "status_publicacao": "revisar",
+            "telegram_status": "enviado",
             "pinterest_status": "enviado",
             "cliques": 0,
             "pedidos": 0,
@@ -53,6 +55,7 @@ def test_dashboard_kpis_count_real_catalog_activity_and_attention():
         "attention": 1,
         "clicks": 20,
         "orders": 1,
+        "telegram_messages": 2,
         "pinterest_pins": 2,
         "commission": 4.5,
     }
@@ -60,7 +63,7 @@ def test_dashboard_kpis_count_real_catalog_activity_and_attention():
 
 def test_attention_queue_explains_review_and_missing_product_data():
     frame = pd.DataFrame([
-        {**BASE, "id": 2, "status_publicacao": "revisar", "pinterest_status": "revisar"},
+        {**BASE, "id": 2, "status_publicacao": "revisar", "telegram_status": "revisar", "pinterest_status": "revisar"},
         {
             **BASE,
             "id": 3,
@@ -132,11 +135,12 @@ def test_empty_catalog_returns_zero_kpis_and_empty_visualization_frames():
 
 def test_catalog_segments_filter_by_status_activity_missing_data_and_category():
     frame = pd.DataFrame([
-        {**BASE, "id": 1, "categoria": "Casa", "pinterest_status": "pendente"},
+        {**BASE, "id": 1, "categoria": "Casa", "telegram_status": "pendente", "pinterest_status": "pendente"},
         {
             **BASE,
             "id": 2,
             "categoria": "Pet",
+            "telegram_status": "enviado",
             "pinterest_status": "enviado",
             "cliques": 0,
             "pedidos": 0,
@@ -150,6 +154,7 @@ def test_catalog_segments_filter_by_status_activity_missing_data_and_category():
             "imagem_url": "",
             "ativo": False,
             "aprovado_publicacao": False,
+            "telegram_status": "revisar",
             "pinterest_status": "revisar",
         },
     ])
@@ -161,6 +166,9 @@ def test_catalog_segments_filter_by_status_activity_missing_data_and_category():
     assert filter_product_catalog(frame, "Pinterest pendente")["id"].tolist() == [1]
     assert filter_product_catalog(frame, "Pinterest enviado")["id"].tolist() == [2]
     assert filter_product_catalog(frame, "Pinterest em revisão")["id"].tolist() == [3]
+    assert filter_product_catalog(frame, "Telegram pendente")["id"].tolist() == [1]
+    assert filter_product_catalog(frame, "Telegram enviado")["id"].tolist() == [2]
+    assert filter_product_catalog(frame, "Telegram em revisão")["id"].tolist() == [3]
     assert filter_product_catalog(frame, "Todos", category="cAsA")["id"].tolist() == [1, 3]
     pd.testing.assert_frame_equal(frame, original)
 
