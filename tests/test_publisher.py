@@ -17,9 +17,7 @@ ROW = {
     "link": AFFILIATE_URL,
     "market_country": "BR",
     "ad_language": "pt-BR",
-    "market_reviewed": True,
     "imagem_url": "https://images.example.com/file/product.jpg",
-    "imagem_autorizada": True,
     "categoria": "Casa",
     "ativo": True,
     "aprovado_publicacao": True,
@@ -125,13 +123,18 @@ def test_enabled_channels_only_returns_explicit_pinterest_opt_in():
     assert publisher._normalise_channels(["whatsapp", "instagram", "tiktok"]) == ()
 
 
-def test_is_due_requires_active_approved_ready_and_valid_tracked_link_with_authorized_image():
+def test_is_due_requires_active_single_approval_ready_and_valid_tracked_link_and_image():
     assert publisher.is_due(ROW, NOW, ["pinterest"])
     assert not publisher.is_due({**ROW, "ativo": False}, NOW, ["pinterest"])
     assert not publisher.is_due({**ROW, "aprovado_publicacao": False}, NOW, ["pinterest"])
     assert not publisher.is_due({**ROW, "status_publicacao": "revisar"}, NOW, ["pinterest"])
     assert not publisher.is_due({**ROW, "link": "https://example.com/item"}, NOW, ["pinterest"])
-    assert not publisher.is_due({**ROW, "imagem_autorizada": False}, NOW, ["pinterest"])
+    legacy_free = {
+        key: value
+        for key, value in ROW.items()
+        if key not in {"market_reviewed", "imagem_autorizada", "epn_promocao_aprovada"}
+    }
+    assert publisher.is_due(legacy_free, NOW, ["pinterest"])
     assert not publisher.is_due({**ROW, "imagem_url": ""}, NOW, ["pinterest"])
     ebay = {
         **ROW,
@@ -139,12 +142,17 @@ def test_is_due_requires_active_approved_ready_and_valid_tracked_link_with_autho
         "market_country": "US",
         "ad_language": "en-US",
     }
-    assert not publisher.is_due(ebay, NOW, ["pinterest"])
-    assert publisher.is_due({**ebay, "epn_promocao_aprovada": True}, NOW, ["pinterest"])
-    assert not publisher.is_due({**ROW, "market_reviewed": False}, NOW, ["pinterest"])
+    assert publisher.is_due(ebay, NOW, ["pinterest"])
     assert not publisher.is_due({**ROW, "market_country": "DE", "ad_language": "de-DE"}, NOW, ["pinterest"])
     not_yet = {**ROW, "proxima_publicacao": (NOW + timedelta(minutes=1)).isoformat()}
     assert not publisher.is_due(not_yet, NOW, ["pinterest"])
+
+
+def test_publication_approval_is_invalidated_only_by_content_changes():
+    assert publisher.publication_content_changed(ROW, {**ROW, "nome": "Outro produto"})
+    assert publisher.publication_content_changed(ROW, {**ROW, "link": "https://amzn.to/other"})
+    assert publisher.publication_content_changed(ROW, {**ROW, "imagem_url": "https://images.example.com/new.jpg"})
+    assert not publisher.publication_content_changed(ROW, {**ROW, "cliques": 21, "pedidos": 2})
 
 
 def test_is_due_obeys_frequency_and_blocks_completed_items():
@@ -206,7 +214,7 @@ def test_pinterest_publishes_once_with_original_affiliate_link_and_checkpoints()
 
 
 def test_telegram_only_sends_approved_localized_offer_without_requiring_image():
-    text_only = {key: value for key, value in ROW.items() if key not in {"imagem_url", "imagem_autorizada"}}
+    text_only = {key: value for key, value in ROW.items() if key != "imagem_url"}
     session = FakeSession(frame=[text_only])
     assert publisher.main(ENV_TELEGRAM, session=session, now=NOW) == 0
     assert len(session.post_calls) == 1
@@ -309,7 +317,6 @@ def test_manual_product_id_targets_only_selected_product():
         "link": "https://www.ebay.com/itm/123?campid=1234567890",
         "market_country": "US",
         "ad_language": "en-US",
-        "epn_promocao_aprovada": True,
     }
     session = FakeSession(frame=[ROW, other])
     assert publisher.main(ENV_PINTEREST, session=session, now=NOW, product_id=8) == 0

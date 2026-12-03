@@ -105,6 +105,26 @@ def _display(value: Any, fallback: str = "") -> str:
     return text or fallback
 
 
+PUBLICATION_CONTENT_FIELDS = (
+    "market_country",
+    "ad_language",
+    "nome",
+    "preco",
+    "link",
+    "imagem_url",
+    "categoria",
+    "chamada",
+)
+
+
+def publication_content_changed(previous: Any, current: Any) -> bool:
+    """Detect edits that invalidate the user's single publication approval."""
+    return any(
+        _display(previous.get(field)) != _display(current.get(field))
+        for field in PUBLICATION_CONTENT_FIELDS
+    )
+
+
 def is_publishable(row: Any, channel: str = "pinterest") -> bool:
     """Check shared affiliate/market rules plus channel-specific requirements."""
     program = affiliate_program(row.get("link"))
@@ -114,16 +134,12 @@ def is_publishable(row: Any, channel: str = "pinterest") -> bool:
         or not is_valid_affiliate_link(row.get("link"))
         or validate_market_context(row)
         or (program == "amazon" and contains_amazon_price_claim(name))
-        or (program == "ebay" and not parse_bool(row.get("epn_promocao_aprovada", False), default=False))
     ):
         return False
     if channel == "telegram":
         return True
     if channel == "pinterest":
-        return bool(
-            is_valid_https_url(row.get("imagem_url"))
-            and parse_bool(row.get("imagem_autorizada", False), default=False)
-        )
+        return is_valid_https_url(row.get("imagem_url"))
     return False
 
 

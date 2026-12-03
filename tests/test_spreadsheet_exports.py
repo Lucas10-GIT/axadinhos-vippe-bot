@@ -27,6 +27,26 @@ def test_exports_include_four_formats_with_correct_names_and_mime_types():
     assert all(isinstance(item["data"], bytes) and item["data"] for item in exports.values())
 
 
+def test_exports_archive_legacy_approval_columns_from_all_formats():
+    legacy = products().assign(
+        market_reviewed=True,
+        imagem_autorizada=True,
+        epn_promocao_aprovada=True,
+        epn_mensageria_aprovada=True,
+        aprovado_publicacao=False,
+    )
+    exports = build_exports(legacy)
+    for name in ("CSV", "TSV"):
+        table = pd.read_csv(BytesIO(exports[name]["data"]), sep="\t" if name == "TSV" else ",")
+        assert "aprovado_publicacao" in table.columns
+        assert not {"market_reviewed", "imagem_autorizada", "epn_promocao_aprovada", "epn_mensageria_aprovada"}.intersection(table.columns)
+    workbook = load_workbook(BytesIO(exports["Excel"]["data"]), data_only=True)
+    assert "market_reviewed" not in [cell.value for cell in workbook["Produtos"][1]]
+    records = json.loads(exports["JSON"]["data"].decode("utf-8"))
+    assert "aprovado_publicacao" in records[0]
+    assert not {"market_reviewed", "imagem_autorizada", "epn_promocao_aprovada", "epn_mensageria_aprovada"}.intersection(records[0])
+
+
 def test_exports_accept_a_platform_specific_filename_prefix():
     exports = build_exports(products(), filename_prefix="axadinhos_vippe_shopee")
 

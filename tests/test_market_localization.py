@@ -6,7 +6,6 @@ from market_localization import (
     MarketContextError,
     build_localized_market_copies,
     infer_market_country,
-    market_route_changed,
     validate_market_context,
 )
 
@@ -16,7 +15,6 @@ DE_ROW = {
     "link": "https://www.amazon.de/dp/B000000000?tag=axadinhos-21",
     "market_country": "DE",
     "ad_language": "de-DE",
-    "market_reviewed": True,
 }
 
 
@@ -46,7 +44,6 @@ def test_direct_market_conflict_cannot_be_overridden_by_review_checkbox():
     conflicting = {
         **DE_ROW,
         "link": "https://www.amazon.com.br/dp/B000000000?tag=axadinhos-20",
-        "market_reviewed": True,
     }
     errors = validate_market_context(conflicting)
     assert any("indica Brasil" in error for error in errors)
@@ -60,46 +57,23 @@ def test_known_but_unconfigured_market_domain_cannot_be_treated_as_opaque():
     conflicting = {
         **DE_ROW,
         "link": canadian_link,
-        "market_reviewed": True,
     }
     assert any("Mercado não configurado" in error for error in validate_market_context(conflicting))
 
 
-def test_opaque_short_link_requires_manual_confirmation_and_is_never_resolved():
-    opaque = {
-        **DE_ROW,
-        "link": "https://amzn.to/abc123",
-        "market_reviewed": False,
-    }
+def test_opaque_short_link_is_not_resolved_and_requires_market_to_be_selected():
+    opaque = {**DE_ROW, "link": "https://amzn.to/abc123"}
     assert infer_market_country(opaque["link"]) == ""
-    assert any("não revela o país" in error for error in validate_market_context(opaque))
-    with pytest.raises(MarketContextError, match="não revela o país"):
-        build_localized_market_copies(opaque)
-
-    reviewed = {**opaque, "market_reviewed": True}
-    copies = build_localized_market_copies(reviewed)
+    assert validate_market_context(opaque) == []
+    copies = build_localized_market_copies(opaque)
     assert copies["affiliate_link"] == opaque["link"]
 
 
-def test_market_confirmation_is_required_even_when_direct_domain_identifies_country():
-    unreviewed = {**DE_ROW, "market_reviewed": False}
-    assert any("Revise e confirme" in error for error in validate_market_context(unreviewed))
-    with pytest.raises(MarketContextError, match="Revise e confirme"):
-        build_localized_market_copies(unreviewed)
-
-
-@pytest.mark.parametrize(
-    "changed_field,changed_value",
-    [
-        ("link", "https://www.amazon.de/dp/B000000001?tag=axadinhos-21"),
-        ("market_country", "FR"),
-        ("ad_language", "en-US"),
-    ],
-)
-def test_route_edit_invalidates_a_previous_confirmation(changed_field, changed_value):
-    changed = {**DE_ROW, changed_field: changed_value}
-    assert market_route_changed(DE_ROW, changed) is True
-    assert market_route_changed(DE_ROW, dict(DE_ROW)) is False
+def test_missing_market_or_language_still_blocks_localized_content():
+    incomplete = {**DE_ROW, "market_country": "", "ad_language": ""}
+    errors = validate_market_context(incomplete)
+    assert any("país de destino" in error for error in errors)
+    assert any("idioma" in error for error in errors)
 
 
 def test_country_and_ad_language_are_independent_but_each_must_be_supported():
@@ -118,22 +92,20 @@ def test_nan_product_name_is_not_treated_as_a_valid_title():
         build_localized_market_copies({**DE_ROW, "nome": float("nan")})
 
 
-def test_ebay_program_requires_its_own_market_and_manual_approvals():
+def test_ebay_uses_single_publication_approval_for_messaging_and_copy():
     ebay = {
         **DE_ROW,
         "link": "https://www.ebay.de/itm/123?campid=1234567890",
-        "epn_promocao_aprovada": True,
-        "epn_mensageria_aprovada": False,
     }
-    copies = build_localized_market_copies(ebay)
-    assert copies["program"] == "ebay"
-    assert "eBay-Affiliate-Link" in copies["disclosure"]
-    assert copies["whatsapp"] == ""
-    assert "EPN-Genehmigung" in copies["whatsapp_warning"]
+    pending = build_localized_market_copies(ebay)
+    assert pending["program"] == "ebay"
+    assert "eBay-Affiliate-Link" in pending["disclosure"]
+    assert pending["whatsapp"] == ""
+    assert "EPN-Genehmigung" in pending["whatsapp_warning"]
 
-    no_approval = {**ebay, "epn_promocao_aprovada": False}
-    with pytest.raises(MarketContextError, match="EPN"):
-        build_localized_market_copies(no_approval)
+    approved = build_localized_market_copies({**ebay, "aprovado_publicacao": True})
+    assert approved["whatsapp"]
+    assert ebay["link"] in approved["whatsapp"]
 
 
 @pytest.mark.parametrize(
@@ -160,7 +132,6 @@ def test_brazilian_marketplace_links_generate_localized_disclosures_without_rewr
         "link": link,
         "market_country": "BR",
         "ad_language": "pt-BR",
-        "market_reviewed": True,
     }
     copies = build_localized_market_copies(row)
 

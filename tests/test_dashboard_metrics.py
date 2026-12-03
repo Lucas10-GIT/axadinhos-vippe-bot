@@ -19,7 +19,6 @@ BASE = {
     "categoria": "Casa",
     "ativo": True,
     "aprovado_publicacao": True,
-    "imagem_autorizada": True,
     "status_publicacao": "pronto",
     "telegram_status": "pendente",
     "pinterest_status": "pendente",

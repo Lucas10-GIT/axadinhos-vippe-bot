@@ -20,7 +20,6 @@ ROW = {
     "link": "https://amzn.to/affiliate-code?utm_source=axadinhos",
     "market_country": "BR",
     "ad_language": "pt-BR",
-    "market_reviewed": True,
     "chamada": "Uma opção prática para organizar a casa",
     "ativo": True,
     "aprovado_publicacao": True,

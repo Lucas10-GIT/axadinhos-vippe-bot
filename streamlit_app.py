@@ -23,7 +23,6 @@ from market_localization import (
     build_localized_market_copies,
     default_language,
     infer_market_country,
-    market_route_changed,
     validate_market_context,
 )
 from publisher import (
@@ -32,6 +31,7 @@ from publisher import (
     is_due,
     main as publish_offer,
     parse_bool,
+    publication_content_changed,
     publication_cooldown_until,
     rank_candidates,
     score,
@@ -59,10 +59,9 @@ PROGRAM_OPTIONS = {
 }
 
 COLS = [
-    "id", "programa", "market_country", "ad_language", "market_reviewed",
+    "id", "programa", "market_country", "ad_language",
     "nome", "preco", "link", "imagem_url", "categoria", "chamada", "comissao",
-    "ativo", "aprovado_publicacao", "imagem_autorizada", "epn_promocao_aprovada",
-    "epn_mensageria_aprovada", "status_publicacao", "frequencia_dias",
+    "ativo", "aprovado_publicacao", "status_publicacao", "frequencia_dias",
     "cliques", "pedidos", "comissao_estimada", "ultima_publicacao",
     "proxima_publicacao", "ultima_tentativa", "telegram_status", "telegram_message_id",
     "pinterest_status", "pinterest_pin_id",
@@ -82,10 +81,9 @@ def clean(df):
     df = df.copy()
     defaults = {
         "id": "", "programa": "", "nome": "", "preco": "", "link": "", "imagem_url": "",
-        "market_country": "", "ad_language": "", "market_reviewed": False,
+        "market_country": "", "ad_language": "",
         "categoria": "", "chamada": "", "comissao": 0, "ativo": True,
-        "aprovado_publicacao": False, "imagem_autorizada": False,
-        "epn_promocao_aprovada": False, "epn_mensageria_aprovada": False,
+        "aprovado_publicacao": False,
         "status_publicacao": "pronto", "frequencia_dias": 3,
         "cliques": 0, "pedidos": 0, "comissao_estimada": 0,
         "ultima_publicacao": "", "proxima_publicacao": "",
@@ -127,8 +125,6 @@ def clean(df):
     df["aprovado_publicacao"] = df["aprovado_publicacao"].map(
         lambda value: parse_bool(value, default=False)
     )
-    for column in ["market_reviewed", "imagem_autorizada", "epn_promocao_aprovada", "epn_mensageria_aprovada"]:
-        df[column] = df[column].map(lambda value: parse_bool(value, default=False))
     df["status_publicacao"] = df["status_publicacao"].fillna("pronto").astype(str).str.strip().str.casefold()
     df["chamada"] = df["chamada"].fillna("").astype(str)
     df["telegram_status"] = df["telegram_status"].fillna("pendente").astype(str).str.strip().str.casefold()
@@ -321,12 +317,11 @@ with products:
     st.subheader("📋 Planilha de produtos")
     st.caption(
         "Escolha um programa para visualizar, editar, importar e exportar somente os produtos daquela plataforma. "
-        "O importador preserva a URL integral e não abre páginas, não raspa dados e não cria links por conta própria."
+        "Há uma única aprovação — Aprovado para publicação — e ela vale após a revisão dos dados e requisitos aplicáveis."
     )
     st.info(
-        "Importações novas entram inativas e sem aprovação. O país é inferido só quando o domínio é explícito; links curtos exigem confirmação manual. "
-        "Confirme manualmente que os links Shopee/Mercado Livre vieram do seu portal afiliado; preencha país, idioma e URL antes de gerar conteúdo. "
-        "Marque autorização da imagem e, para eBay, aprovação EPN. Máximo de "
+        "Importações novas entram inativas e sem aprovação. Confirme manualmente país e link curto; preencha país, idioma e imagem. "
+        "Use apenas imagens que você tenha direito de publicar. A única aprovação é a de publicação; para eBay, aprove somente após obter as autorizações EPN aplicáveis. Máximo de "
         f"{MAX_LINKS_PER_BATCH} links por lote."
     )
 
@@ -375,7 +370,7 @@ with products:
         "A edição e os downloads abaixo seguem o mesmo filtro."
     )
     preview_columns = [
-        "id", "programa", "market_country", "ad_language", "market_reviewed",
+        "id", "programa", "market_country", "ad_language",
         "nome", "categoria", "preco", "link", "ativo", "aprovado_publicacao",
         "status_publicacao", "telegram_status", "pinterest_status", "cliques", "pedidos",
     ]
@@ -391,7 +386,7 @@ with products:
         },
     )
 
-    st.info("Amazon/eBay exigem seus parâmetros reconhecidos. Shopee/Mercado Livre aceitam URLs HTTPS dos domínios permitidos, mas a atribuição deve ser confirmada manualmente no portal afiliado. URL curta não revela o destino; confira a região antes de marcar a revisão.")
+    st.info("Amazon/eBay exigem seus parâmetros reconhecidos. Shopee/Mercado Livre aceitam URLs HTTPS dos domínios permitidos, mas a atribuição deve ser confirmada no portal afiliado. Links curtos não revelam o país: confirme o destino antes da única aprovação de publicação.")
 
     editor_key = (
         f"products_editor_{st.session_state['products_editor_version']}_"
@@ -422,10 +417,6 @@ with products:
                 options=["", *LANGUAGES.keys()],
                 help="Idioma independente do país de destino. O nome do produto é mantido como preenchido.",
             ),
-            "market_reviewed": st.column_config.CheckboxColumn(
-                "País/idioma/link revisados",
-                help="Confirme que o país, o idioma, o programa e o link afiliado pertencem à mesma campanha.",
-            ),
             "preco": st.column_config.TextColumn(
                 "Preço de referência",
                 help="Não é inserido nas cópias Amazon; use somente dados permitidos pelo programa de afiliados.",
@@ -438,18 +429,9 @@ with products:
                 help="Opcional: frase curta e verificável. Para Amazon, não inclua preço fixo. O sistema mantém o link e inclui o aviso do programa.",
             ),
             "ativo": st.column_config.CheckboxColumn("Ativo"),
-            "aprovado_publicacao": st.column_config.CheckboxColumn("Aprovado para publicação"),
-            "imagem_autorizada": st.column_config.CheckboxColumn(
-                "Tenho direito de usar a imagem/arte",
-                help="Confirme que a imagem é sua ou que você tem autorização para usá-la no Pinterest.",
-            ),
-            "epn_promocao_aprovada": st.column_config.CheckboxColumn(
-                "Aprovação escrita EPN para promoção/conteúdo",
-                help="Para eBay, marque somente após obter aprovação escrita da EPN para o método/conteúdo promocional.",
-            ),
-            "epn_mensageria_aprovada": st.column_config.CheckboxColumn(
-                "Aprovação escrita EPN para mensagens",
-                help="Necessária para usar o rascunho e handoff de eBay por WhatsApp, email, chat ou texto.",
+            "aprovado_publicacao": st.column_config.CheckboxColumn(
+                "Aprovado para publicação",
+                help="Única aprovação do produto. Confirme os dados, o mercado e o link afiliado; para Pinterest, o direito de uso da imagem; para eBay, as autorizações EPN por escrito aplicáveis ao conteúdo e canal.",
             ),
             "status_publicacao": st.column_config.SelectboxColumn(
                 "Estado da publicação", options=["pronto", "enviando", "enviado", "revisar"]
@@ -471,19 +453,18 @@ with products:
         for _, row in previous_visible_df.iterrows()
         if int(row["id"]) > 0
     }
-    market_review_reset = False
+    approval_reset = False
     for index, row in edited_visible.iterrows():
         old = previous_by_id.get(int(row["id"]))
-        if old is None:
-            if row["market_reviewed"]:
-                edited_visible.at[index, "market_reviewed"] = False
-                market_review_reset = True
-            continue
-        if market_route_changed(old, row):
-            edited_visible.at[index, "market_reviewed"] = False
-            market_review_reset = True
-    if market_review_reset:
-        st.warning("Link, país ou idioma foi alterado. A confirmação de mercado foi removida; revise novamente antes de gerar ou publicar.")
+        if parse_bool(row["aprovado_publicacao"], default=False) and (
+            old is None or publication_content_changed(old, row)
+        ):
+            edited_visible.at[index, "aprovado_publicacao"] = False
+            approval_reset = True
+    if approval_reset:
+        st.warning(
+            "Dados do anúncio alterados. A aprovação foi removida; salve as mudanças e aprove novamente após revisar o conteúdo."
+        )
     st.caption(
         "Após uma falha ambígua, confira manualmente cada destino antes de mudar seu status para pendente; "
         "isso evita republicações duplicadas."
@@ -649,7 +630,7 @@ with markets_tab:
             for error in errors:
                 st.warning(error)
         else:
-            st.success("País, idioma, programa e link passaram pela revisão de mercado.")
+            st.success("País, idioma, programa e link são compatíveis.")
         if st.button(
             "Gerar anúncios localizados",
             type="primary",
@@ -768,7 +749,7 @@ with ads:
                 st.divider()
                 st.markdown("**Webhook opcional para preparar um rascunho**")
                 if not manual_copies["whatsapp"]:
-                    st.info("Handoff indisponível até existir aprovação escrita EPN para mensageria.")
+                    st.info("Handoff indisponível até a única aprovação de publicação; para eBay, ela pressupõe a autorização escrita EPN específica para mensageria.")
                 elif not whatsapp_webhook_enabled:
                     st.info("Desativado por padrão. O webhook só pode ser acionado manualmente após configuração nos Secrets.")
                 elif (

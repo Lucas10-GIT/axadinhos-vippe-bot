@@ -59,7 +59,6 @@ def test_mercado_livre_short_link_is_created_as_manual_unapproved_draft():
     assert product["link"] == MERCADOLIVRE_SHORT
     assert product["programa"] == "mercadolivre"
     assert product["market_country"] == ""
-    assert product["market_reviewed"] is False
     assert product["ativo"] is False
     assert product["aprovado_publicacao"] is False
 
@@ -81,19 +80,15 @@ def test_import_preserves_affiliate_url_and_creates_unapproved_manual_draft():
     assert amazon["programa"] == "amazon"
     assert amazon["market_country"] == "BR"
     assert amazon["ad_language"] == "pt-BR"
-    assert amazon["market_reviewed"] is False
     assert amazon["nome"] == amazon["preco"] == amazon["imagem_url"] == ""
     assert amazon["ativo"] is False
     assert amazon["aprovado_publicacao"] is False
-    assert amazon["imagem_autorizada"] is False
     assert amazon["telegram_status"] == "pendente"
     assert amazon["pinterest_status"] == "pendente"
     assert ebay["link"] == EBAY
     assert ebay["programa"] == "ebay"
     assert ebay["market_country"] == "US"
     assert ebay["ad_language"] == "en-US"
-    assert ebay["epn_promocao_aprovada"] is False
-    assert ebay["epn_mensageria_aprovada"] is False
     assert result["incomplete"] == [AMAZON, EBAY]
     assert all(item["status"] == "revisao_manual" for item in result["diagnostics"])
 
@@ -104,7 +99,7 @@ def test_import_never_fetches_pages_and_preserves_short_links_exactly():
     assert all(not row["nome"] and not row["preco"] for row in result["products"])
     assert all(row["market_country"] == "" for row in result["products"])
     assert all(row["ad_language"] == "" for row in result["products"])
-    assert all(row["market_reviewed"] is False for row in result["products"])
+    assert all("market_reviewed" not in row for row in result["products"])
 
 
 def test_import_deduplicates_without_losing_tracking_parameters_and_rejects_untracked_urls():

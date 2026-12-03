@@ -71,13 +71,9 @@ def import_product_links(
             "chamada": "",
             "market_country": country,
             "ad_language": default_language(country),
-            "market_reviewed": False,
             "comissao": 0,
             "ativo": False,
             "aprovado_publicacao": False,
-            "imagem_autorizada": False,
-            "epn_promocao_aprovada": False,
-            "epn_mensageria_aprovada": False,
             "status_publicacao": "pronto",
             "frequencia_dias": 3,
             "cliques": 0,
@@ -96,9 +92,9 @@ def import_product_links(
             "programa": affiliate_program_label(link),
             "status": "revisao_manual",
             "extraidos": ["link afiliado"],
-            "faltando": ["nome", "imagem autorizada"],
+            "faltando": ["nome", "imagem_url"],
             "nota": (
-                "Link preservado sem abrir a página. Preencha os dados manualmente; "
+                "Link preservado sem abrir a página. Preencha nome e imagem manualmente; a única aprovação será para publicação. "
                 "Amazon não recebe preço/imagem por scraping e o eBay exige uso de links EPN. "
                 + (
                     "Confirme manualmente que o link curto/roteado foi gerado na sua conta do portal "

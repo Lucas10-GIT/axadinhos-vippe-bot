@@ -260,23 +260,6 @@ def default_language(country_code: Any) -> str:
     return MARKETS.get(_text(country_code).upper(), {}).get("default_language", "")
 
 
-def market_route_changed(previous: Any, current: Any) -> bool:
-    """Detect edits that make an earlier human market confirmation stale."""
-    def value(row: Any, field: str) -> str:
-        raw = row.get(field, "")
-        try:
-            if raw != raw:  # NaN/NA
-                return ""
-        except (TypeError, ValueError):
-            return ""
-        return str(raw or "").strip()
-
-    return any(
-        value(previous, field) != value(current, field)
-        for field in ("link", "market_country", "ad_language")
-    )
-
-
 def infer_market_country(link: Any) -> str:
     """Infer country only from an explicit marketplace hostname; never resolve short links."""
     if not isinstance(link, str):
@@ -314,15 +297,8 @@ def validate_market_context(row: Any, language_code: str | None = None) -> list[
             errors.append(
                 f"O domínio do link indica {market_name(inferred)}, mas o país selecionado é {market_name(country)}. Use o link afiliado do país escolhido."
             )
-        if not inferred and not explicit_true(row.get("market_reviewed", False)):
-            errors.append(
-                "O link curto/redirecionado não revela o país. Confirme manualmente que destino, programa e atribuição correspondem ao mercado escolhido."
-            )
-    if country in MARKETS and language in LANGUAGES:
-        if not explicit_true(row.get("market_reviewed", False)):
-            errors.append(
-                "Revise e confirme a combinação de país de destino, idioma do anúncio, programa e link afiliado."
-            )
+        # Short links have no reliable country signal. The final publication
+        # approval is the user's attestation that the selected market is correct.
     return list(dict.fromkeys(errors))
 
 
@@ -371,9 +347,7 @@ def build_localized_market_copies(row: Any, language_code: str | None = None) ->
         f"{strings[whatsapp_cta_key]}: {link}",
         disclosure,
     ])
-    if program == "ebay" and not explicit_true(row.get("epn_promocao_aprovada", False)):
-        raise MarketContextError("O conteúdo EPN exige a aprovação escrita aplicável antes de gerar o anúncio.")
-    if program == "ebay" and not explicit_true(row.get("epn_mensageria_aprovada", False)):
+    if program == "ebay" and not explicit_true(row.get("aprovado_publicacao", False)):
         whatsapp = ""
         whatsapp_warning = strings["ebay_messaging_warning"]
 

@@ -13,9 +13,8 @@ ROW = {
     "link": AMAZON_LINK,
     "market_country": "BR",
     "ad_language": "pt-BR",
-    "market_reviewed": True,
     "imagem_url": "https://images.example.com/file/product.jpg",
-    "imagem_autorizada": True,
+    "aprovado_publicacao": True,
 }
 
 
@@ -51,20 +50,19 @@ def test_amazon_pin_rejects_static_price_entered_in_custom_callout():
         )
 
 
-def test_build_ebay_pin_requires_approval_and_uses_ebay_disclosure():
+def test_build_ebay_pin_uses_single_publication_approval_and_ebay_disclosure():
     row = {
         **ROW,
         "link": EBAY_LINK,
         "market_country": "US",
         "ad_language": "en-US",
-        "epn_promocao_aprovada": True,
     }
     payload = pinterest.build_pin_payload(row, "123456789")
     assert payload["link"] == EBAY_LINK
     assert "eBay affiliate link" in payload["description"]
     assert "R$ 29,90" not in payload["description"]
-    with pytest.raises(pinterest.PinterestPublisherError, match="aprovação escrita"):
-        pinterest.build_pin_payload({**row, "epn_promocao_aprovada": "false"}, "123456789")
+    with pytest.raises(pinterest.PinterestPublisherError, match="única aprovação"):
+        pinterest.build_pin_payload({**row, "aprovado_publicacao": False}, "123456789")
 
 
 def test_build_pin_payload_rejects_overlong_callout_and_never_truncates_disclosure():
@@ -80,7 +78,7 @@ def test_build_pin_payload_rejects_overlong_callout_and_never_truncates_disclosu
         ({**ROW, "imagem_url": ""}, "123", "imagem pública HTTPS"),
         ({**ROW, "link": "https://example.com/item"}, "123", "link afiliado Amazon, EPN, Shopee ou Mercado Livre válido"),
         ({**ROW, "nome": ""}, "123", "nome revisado"),
-        ({**ROW, "imagem_autorizada": False}, "123", "direito de usar"),
+        ({**ROW, "aprovado_publicacao": False}, "123", "única aprovação"),
         (ROW, "board-x", "Board ID"),
     ],
 )
@@ -89,8 +87,8 @@ def test_build_pin_payload_rejects_incomplete_or_unsafe_inputs(row, board, messa
         pinterest.build_pin_payload(row, board)
 
 
-def test_market_conflict_cannot_be_overridden_by_manual_review():
-    row = {**ROW, "market_country": "DE", "ad_language": "de-DE", "market_reviewed": True}
+def test_market_conflict_cannot_be_overridden_by_publication_approval():
+    row = {**ROW, "market_country": "DE", "ad_language": "de-DE"}
     with pytest.raises(pinterest.PinterestPublisherError, match="indica Brasil"):
         pinterest.build_pin_payload(row, "123456789")
 

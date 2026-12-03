@@ -37,10 +37,9 @@ def test_app_renders_and_imports_supported_programs_as_inactive_manual_drafts():
     ]
     assert catalog["ativo"].tolist() == [False] * 4
     assert catalog["aprovado_publicacao"].tolist() == [False] * 4
-    assert catalog["imagem_autorizada"].tolist() == [False] * 4
+    assert not {"market_reviewed", "imagem_autorizada", "epn_promocao_aprovada", "epn_mensageria_aprovada"}.intersection(catalog.columns)
     assert catalog["market_country"].tolist() == ["", "", "BR", ""]
     assert catalog["ad_language"].tolist() == ["", "", "pt-BR", ""]
-    assert catalog["market_reviewed"].tolist() == [False] * 4
 
     app.selectbox[0].select("Shopee")
     app.run()

@@ -66,9 +66,9 @@ def build_pin_payload(row: Any, board_id: str) -> dict[str, Any]:
     copy = build_pin_copy(row)
     link = _text(row.get("link"))
     name = _text(row.get("nome"))
-    if not explicit_true(row.get("imagem_autorizada", False)):
+    if not explicit_true(row.get("aprovado_publicacao", False)):
         raise PinterestPublisherError(
-            "Confirme que você tem direito de usar esta imagem/arte antes de criar um Pin."
+            "Marque a única aprovação de publicação após confirmar o direito de uso desta imagem/arte."
         )
     if not _valid_https_url(image):
         raise PinterestPublisherError("Pinterest exige uma imagem pública HTTPS para criar o Pin.")

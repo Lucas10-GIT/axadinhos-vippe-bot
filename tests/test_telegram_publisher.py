@@ -14,10 +14,8 @@ ROW = {
     "link": "https://www.amazon.com.br/dp/B000000000?tag=axadinhos-20&utm_source=axadinhos",
     "market_country": "BR",
     "ad_language": "pt-BR",
-    "market_reviewed": True,
     "categoria": "Casa",
     "chamada": "",
-    "epn_promocao_aprovada": False,
 }
 
 
@@ -58,17 +56,16 @@ def test_build_payload_requires_valid_configured_destination():
         build_telegram_payload(ROW, "123456789")
 
 
-def test_telegram_uses_market_and_epn_promotion_approval_rules():
+def test_telegram_uses_valid_market_and_eBay_disclosure_without_a_secondary_approval():
     ebay = {
         **ROW,
         "link": "https://www.ebay.com/itm/123?campid=1234567890",
         "market_country": "US",
         "ad_language": "en-US",
     }
-    with pytest.raises(TelegramPublisherError, match="aprovação escrita aplicável"):
-        build_telegram_text(ebay)
-    approved = {**ebay, "epn_promocao_aprovada": True}
-    assert approved["link"] in build_telegram_text(approved)
+    text = build_telegram_text(ebay)
+    assert ebay["link"] in text
+    assert "eBay affiliate link" in text
 
 
 def test_send_telegram_message_returns_message_id_without_leaking_token():

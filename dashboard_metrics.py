@@ -8,7 +8,7 @@ from typing import Any
 import pandas as pd
 
 from publisher import parse_bool, score
-from affiliate_links import affiliate_program, explicit_true, is_valid_affiliate_link
+from affiliate_links import is_valid_affiliate_link
 
 
 def _text(value: Any) -> str:
@@ -68,15 +68,6 @@ def build_attention_items(frame: pd.DataFrame, limit: int | None = 6) -> pd.Data
             reasons.append("Link afiliado inválido ou sem rastreamento reconhecido")
         if not _text(row.get("imagem_url")) and pinterest_status != "enviado":
             reasons.append("Foto ausente para Pin")
-        elif pinterest_status != "enviado" and not explicit_true(row.get("imagem_autorizada", False)):
-            reasons.append("Confirme autorização da imagem/arte para Pinterest")
-
-        if (
-            affiliate_program(row.get("link")) == "ebay"
-            and not explicit_true(row.get("epn_promocao_aprovada", False))
-        ):
-            reasons.append("Aguardando aprovação escrita EPN para promoção/conteúdo")
-
         approved = parse_bool(row.get("aprovado_publicacao", False), default=False)
         active = parse_bool(row.get("ativo", False), default=False)
         if not approved:
@@ -144,11 +135,6 @@ def filter_product_catalog(
             any(not _text(row.get(field)) for field in ("nome", "link"))
             or bad_link
             or (pinterest_status != "enviado" and not _text(row.get("imagem_url")))
-            or (pinterest_status != "enviado" and not explicit_true(row.get("imagem_autorizada", False)))
-            or (
-                affiliate_program(row.get("link")) == "ebay"
-                and not explicit_true(row.get("epn_promocao_aprovada", False))
-            )
         )
         activity = any(
             _number(row.get(field)) > 0

@@ -9,13 +9,20 @@ import pandas as pd
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+ARCHIVED_APPROVAL_COLUMNS = {
+    "market_reviewed",
+    "imagem_autorizada",
+    "epn_promocao_aprovada",
+    "epn_mensageria_aprovada",
+}
+
 
 def build_exports(
     frame: pd.DataFrame,
     filename_prefix: str = "axadinhos_vippe_produtos",
 ) -> dict[str, dict[str, Any]]:
     """Return named, downloadable representations of a product DataFrame."""
-    table = frame.copy()
+    table = frame.drop(columns=list(ARCHIVED_APPROVAL_COLUMNS), errors="ignore").copy()
     safe_prefix = "".join(
         char if char.isalnum() or char in "_-" else "_"
         for char in str(filename_prefix).strip()

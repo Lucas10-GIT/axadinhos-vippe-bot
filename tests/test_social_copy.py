@@ -12,7 +12,6 @@ ROW = {
     "link": AMAZON_LINK,
     "market_country": "BR",
     "ad_language": "pt-BR",
-    "market_reviewed": True,
     "chamada": "Uma opção prática para organizar a casa",
 }
 
@@ -44,7 +43,7 @@ def test_channel_drafts_have_distinct_ctas_and_preserve_amazon_affiliate_url():
 
 
 def test_pinterest_manual_copy_matches_actual_amazon_api_payload():
-    row = {**ROW, "imagem_url": "https://images.example.com/product.jpg", "imagem_autorizada": True}
+    row = {**ROW, "imagem_url": "https://images.example.com/product.jpg", "aprovado_publicacao": True}
     copies = build_manual_copies(row)
     payload = build_pin_payload(row, "123456789")
     assert copies["pinterest_title"] == payload["title"]
@@ -52,13 +51,12 @@ def test_pinterest_manual_copy_matches_actual_amazon_api_payload():
     assert copies["pinterest_link"] == payload["link"] == AMAZON_LINK
 
 
-def test_ebay_copies_require_content_approval_and_whatsapp_requires_messaging_approval():
+def test_ebay_uses_single_publication_approval_for_whatsapp_messaging():
     row = {
         **ROW,
         "link": EBAY_LINK,
         "market_country": "US",
         "ad_language": "en-US",
-        "epn_promocao_aprovada": True,
     }
     copies = build_manual_copies(row)
     assert copies["whatsapp"] == ""
@@ -67,20 +65,10 @@ def test_ebay_copies_require_content_approval_and_whatsapp_requires_messaging_ap
     assert "R$ 29,90" not in copies["instagram"]
     assert copies["pinterest_link"] == EBAY_LINK
 
-    copies_with_messaging_approval = build_manual_copies(
-        {**row, "epn_mensageria_aprovada": True}
+    copies_approved_for_publication = build_manual_copies(
+        {**row, "aprovado_publicacao": True}
     )
-    assert EBAY_LINK in copies_with_messaging_approval["whatsapp"]
-
-
-def test_ebay_draft_is_blocked_until_written_promotion_approval():
-    with pytest.raises(SocialCopyError, match="aprovação escrita"):
-        build_manual_copies({
-            **ROW,
-            "link": EBAY_LINK,
-            "market_country": "US",
-            "ad_language": "en-US",
-        })
+    assert EBAY_LINK in copies_approved_for_publication["whatsapp"]
 
 
 def test_long_product_title_is_compacted_without_changing_catalog_link():
