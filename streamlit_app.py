@@ -16,7 +16,7 @@ from dashboard_metrics import (
 )
 from offer_copy import MAX_CALLOUT_CHARS
 from product_importer import MAX_LINKS_PER_BATCH, import_product_links
-from affiliate_links import affiliate_program_label
+from affiliate_links import affiliate_program, affiliate_program_label
 from market_localization import (
     LANGUAGES,
     MARKETS,
@@ -50,6 +50,13 @@ OWNER = "Lucas10-GIT"
 REPO = "axadinhos-vippe-bot"
 BRANCH = "main"
 DATA_PATH = "data/products.csv"
+PROGRAM_OPTIONS = {
+    "Todos os programas": "",
+    "Amazon": "amazon",
+    "eBay": "ebay",
+    "Shopee": "shopee",
+    "Mercado Livre": "mercadolivre",
+}
 
 COLS = [
     "id", "programa", "market_country", "ad_language", "market_reviewed",
@@ -313,21 +320,35 @@ with panel:
 with products:
     st.subheader("📋 Planilha de produtos")
     st.caption(
-        "Cole links de afiliado já gerados na Amazon Associados ou eBay Partner Network. "
+        "Escolha um programa para visualizar, editar, importar e exportar somente os produtos daquela plataforma. "
         "O importador preserva a URL integral e não abre páginas, não raspa dados e não cria links por conta própria."
     )
     st.info(
         "Importações novas entram inativas e sem aprovação. O país é inferido só quando o domínio é explícito; links curtos exigem confirmação manual. "
-        "Preencha e revise país, idioma e URL afiliada antes de gerar conteúdo. Marque autorização da imagem e, para eBay, aprovação EPN. Máximo de "
+        "Confirme manualmente que os links Shopee/Mercado Livre vieram do seu portal afiliado; preencha país, idioma e URL antes de gerar conteúdo. "
+        "Marque autorização da imagem e, para eBay, aprovação EPN. Máximo de "
         f"{MAX_LINKS_PER_BATCH} links por lote."
     )
 
+    selected_program_label = st.selectbox(
+        "Programa afiliado / planilha",
+        list(PROGRAM_OPTIONS),
+        key="product_program_filter",
+        help="A tabela e todos os downloads abaixo mostram somente o programa escolhido. Salvar ainda atualiza o catálogo mestre sem remover outras plataformas.",
+    )
+    selected_program = PROGRAM_OPTIONS[selected_program_label]
+
     st.markdown("**Visões rápidas do catálogo**")
     working_catalog = clean(st.session_state["products_working_df"])
+    if selected_program:
+        platform_mask = working_catalog["link"].map(affiliate_program).eq(selected_program)
+        platform_catalog = working_catalog.loc[platform_mask].copy()
+    else:
+        platform_catalog = working_catalog.copy()
     categories = sorted(
         {
             value
-            for value in working_catalog["categoria"].fillna("").astype(str).str.strip()
+            for value in platform_catalog["categoria"].fillna("").astype(str).str.strip()
             if value
         },
         key=str.casefold,
@@ -344,14 +365,14 @@ with products:
         key="catalog_category_filter",
     )
     catalog_view = filter_product_catalog(
-        working_catalog,
+        platform_catalog,
         segment=selected_segment,
         category=None if selected_category == "Todas" else selected_category,
     )
     st.caption(
-        f"{len(catalog_view)} de {len(working_catalog)} produtos. "
+        f"{len(catalog_view)} de {len(platform_catalog)} produtos de {selected_program_label}. "
         "Esta visão é somente para consulta; não altera aprovação, estados nem a fila do publicador. "
-        "Edite os itens na planilha completa abaixo."
+        "A edição e os downloads abaixo seguem o mesmo filtro."
     )
     preview_columns = [
         "id", "programa", "market_country", "ad_language", "market_reviewed",
@@ -370,13 +391,21 @@ with products:
         },
     )
 
-    st.info("Links Amazon/eBay precisam pertencer ao país escolhido. URL curta ou roteada não revela o destino; confirme a região no portal afiliado antes de marcar a revisão.")
+    st.info("Amazon/eBay exigem seus parâmetros reconhecidos. Shopee/Mercado Livre aceitam URLs HTTPS dos domínios permitidos, mas a atribuição deve ser confirmada manualmente no portal afiliado. URL curta não revela o destino; confira a região antes de marcar a revisão.")
 
-    editor_key = f"products_editor_{st.session_state['products_editor_version']}"
+    editor_key = (
+        f"products_editor_{st.session_state['products_editor_version']}_"
+        f"{selected_program or 'todos'}"
+    )
     working_df = clean(st.session_state["products_working_df"])
-    previous_df = working_df.copy()
-    edited = st.data_editor(
-        working_df,
+    if selected_program:
+        visible_mask = working_df["link"].map(affiliate_program).eq(selected_program)
+    else:
+        visible_mask = pd.Series(True, index=working_df.index)
+    previous_visible_df = working_df.loc[visible_mask].copy()
+    visible_ids = set(previous_visible_df["id"].astype(int).tolist())
+    edited_visible = st.data_editor(
+        previous_visible_df,
         num_rows="dynamic",
         width="stretch",
         hide_index=True,
@@ -436,22 +465,22 @@ with products:
         },
         disabled=["id", "programa", "ultima_publicacao", "proxima_publicacao", "ultima_tentativa", "telegram_message_id", "pinterest_pin_id"],
     )
-    edited = clean(edited)
+    edited_visible = clean(edited_visible)
     previous_by_id = {
         int(row["id"]): row
-        for _, row in previous_df.iterrows()
+        for _, row in previous_visible_df.iterrows()
         if int(row["id"]) > 0
     }
     market_review_reset = False
-    for index, row in edited.iterrows():
+    for index, row in edited_visible.iterrows():
         old = previous_by_id.get(int(row["id"]))
         if old is None:
             if row["market_reviewed"]:
-                edited.at[index, "market_reviewed"] = False
+                edited_visible.at[index, "market_reviewed"] = False
                 market_review_reset = True
             continue
         if market_route_changed(old, row):
-            edited.at[index, "market_reviewed"] = False
+            edited_visible.at[index, "market_reviewed"] = False
             market_review_reset = True
     if market_review_reset:
         st.warning("Link, país ou idioma foi alterado. A confirmação de mercado foi removida; revise novamente antes de gerar ou publicar.")
@@ -459,13 +488,22 @@ with products:
         "Após uma falha ambígua, confira manualmente cada destino antes de mudar seu status para pendente; "
         "isso evita republicações duplicadas."
     )
+    preserved_rows = working_df.loc[~working_df["id"].isin(visible_ids)]
+    edited = clean(pd.concat([preserved_rows, edited_visible], ignore_index=True))
+    edited = edited.sort_values("id", kind="stable").reset_index(drop=True)
     st.session_state["products_working_df"] = edited
 
     with st.form("bulk_import_form", clear_on_submit=True):
         pasted_links = st.text_area(
-            "Links afiliados Amazon/eBay (um por linha ou separados por espaço/vírgula)",
+            f"Links afiliados de {selected_program_label} (um por linha ou separados por espaço/vírgula)",
             height=150,
-            placeholder="https://www.amazon.com.br/dp/ASIN?tag=SEU-ID\nhttps://www.ebay.com/itm/ITEM?campid=1234567890",
+            placeholder=(
+                "https://s.shopee.com.br/seu-link-gerado-no-portal"
+                if selected_program == "shopee"
+                else "https://meli.la/seu-link-gerado-no-portal"
+                if selected_program == "mercadolivre"
+                else "https://www.amazon.com.br/dp/ASIN?tag=SEU-ID\nhttps://www.ebay.com/itm/ITEM?campid=1234567890"
+            ),
         )
         import_submitted = st.form_submit_button("➕ Adicionar links à tabela para revisão manual")
 
@@ -473,6 +511,7 @@ with products:
         result = import_product_links(
             pasted_links,
             existing_links=edited["link"].tolist(),
+            program_filter=selected_program or None,
         )
         if result["products"]:
             additions = pd.DataFrame(result["products"])
@@ -483,6 +522,7 @@ with products:
                 "added": len(result["products"]),
                 "duplicates": result["duplicates"],
                 "invalid": result["invalid"],
+                "incompatible": result["incompatible"],
                 "incomplete": result["incomplete"],
                 "diagnostics": result["diagnostics"],
                 "limit_reached": result["limit_reached"],
@@ -494,13 +534,17 @@ with products:
             elif result["duplicates"] or result["invalid"]:
                 st.warning(
                     f"Nenhum produto novo adicionado. Duplicados: {len(result['duplicates'])}; "
-                    f"links Amazon/EPN inválidos ou sem rastreamento reconhecido: {len(result['invalid'])}."
+                    f"links inválidos/sem rastreamento: {len(result['invalid'])}; "
+                    f"links de outra plataforma: {len(result['incompatible'])}."
                 )
             else:
-                st.warning("Nenhum link afiliado Amazon/EPN novo foi encontrado no lote.")
+                st.warning("Nenhum link novo compatível com o programa escolhido foi encontrado no lote.")
             if result["invalid"]:
                 st.caption("Links ignorados por domínio/formato:")
                 st.code("\n".join(result["invalid"][:10]))
+            if result["incompatible"]:
+                st.caption(f"Links ignorados porque não pertencem a {selected_program_label}:")
+                st.code("\n".join(result["incompatible"][:10]))
 
     report = st.session_state.pop("bulk_import_report", None)
     if report:
@@ -523,8 +567,11 @@ with products:
         if report["duplicates"]:
             st.info(f"{len(report['duplicates'])} link(s) duplicado(s) foram ignorados.")
         if report["invalid"]:
-            st.warning(f"{len(report['invalid'])} link(s) inválidos, sem tag/campid ou fora dos programas aceitos foram ignorados.")
+            st.warning(f"{len(report['invalid'])} link(s) inválidos, sem tag/campid exigidos ou fora dos domínios aceitos foram ignorados.")
             st.code("\n".join(report["invalid"][:10]))
+        if report.get("incompatible"):
+            st.warning(f"{len(report['incompatible'])} link(s) de outro programa foram ignorados; a planilha atual é {selected_program_label}.")
+            st.code("\n".join(report["incompatible"][:10]))
         if report["limit_reached"]:
             st.info(f"O lote foi limitado a {MAX_LINKS_PER_BATCH} links. Envie o restante em outro lote.")
 
@@ -534,8 +581,16 @@ with products:
         if ok:
             st.rerun()
 
-    st.caption("Baixe a tabela nos formatos CSV, Excel, TSV ou JSON.")
-    exports = build_exports(clean(edited))
+    st.caption(f"Baixe somente os produtos de {selected_program_label} nos formatos CSV, Excel, TSV ou JSON.")
+    export_source = clean(edited)
+    if selected_program:
+        export_source = export_source.loc[
+            export_source["link"].map(affiliate_program).eq(selected_program)
+        ].copy()
+    exports = build_exports(
+        export_source,
+        filename_prefix=f"axadinhos_vippe_{selected_program or 'todos'}",
+    )
     download_columns = st.columns(len(exports))
     for column, (format_name, export) in zip(download_columns, exports.items()):
         column.download_button(

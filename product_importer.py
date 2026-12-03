@@ -1,4 +1,4 @@
-"""Import affiliate URLs from Amazon Associates and eBay Partner Network for manual review."""
+"""Import affiliate URLs from supported programs as drafts for manual review."""
 from __future__ import annotations
 
 import re
@@ -26,10 +26,12 @@ def extract_links(text: str) -> list[str]:
 def import_product_links(
     text: str,
     existing_links=(),
+    program_filter: str | None = None,
 ) -> dict[str, Any]:
     """Create inactive drafts from already-generated affiliate links; never fetch pages."""
     candidates = extract_links(text)
     invalid: list[str] = []
+    incompatible: list[str] = []
     duplicates: list[str] = []
     accepted: list[str] = []
     seen = {link_key(str(link)) for link in existing_links if str(link).strip()}
@@ -38,6 +40,9 @@ def import_product_links(
         error = affiliate_link_error(candidate)
         if error:
             invalid.append(candidate)
+            continue
+        if program_filter and affiliate_program(candidate) != program_filter:
+            incompatible.append(candidate)
             continue
         key = link_key(candidate)
         if key in seen:
@@ -94,13 +99,20 @@ def import_product_links(
             "faltando": ["nome", "imagem autorizada"],
             "nota": (
                 "Link preservado sem abrir a página. Preencha os dados manualmente; "
-                "Amazon não recebe preço/imagem por scraping e o eBay exige uso de links EPN."
+                "Amazon não recebe preço/imagem por scraping e o eBay exige uso de links EPN. "
+                + (
+                    "Confirme manualmente que o link curto/roteado foi gerado na sua conta do portal "
+                    "de afiliados Shopee/Mercado Livre; o app não verifica nem cria a atribuição."
+                    if program in {"shopee", "mercadolivre"}
+                    else ""
+                )
             ),
         })
 
     return {
         "products": products,
         "invalid": invalid,
+        "incompatible": incompatible,
         "duplicates": duplicates,
         "incomplete": [item["link"] for item in products],
         "diagnostics": diagnostics,

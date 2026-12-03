@@ -134,3 +134,44 @@ def test_ebay_program_requires_its_own_market_and_manual_approvals():
     no_approval = {**ebay, "epn_promocao_aprovada": False}
     with pytest.raises(MarketContextError, match="EPN"):
         build_localized_market_copies(no_approval)
+
+
+@pytest.mark.parametrize(
+    "program,link,expected_phrase",
+    [
+        (
+            "shopee",
+            "https://s.shopee.com.br/7failwkLxN",
+            "Link de afiliado Shopee",
+        ),
+        (
+            "mercadolivre",
+            "https://meli.la/2b4zSqK",
+            "Link de afiliado Mercado Livre",
+        ),
+    ],
+)
+def test_brazilian_marketplace_links_generate_localized_disclosures_without_rewriting_url(
+    program, link, expected_phrase
+):
+    row = {
+        "nome": "Produto de teste",
+        "preco": "R$ 50,00",
+        "link": link,
+        "market_country": "BR",
+        "ad_language": "pt-BR",
+        "market_reviewed": True,
+    }
+    copies = build_localized_market_copies(row)
+
+    assert copies["program"] == program
+    assert copies["affiliate_link"] == link
+    assert copies["pinterest_link"] == link
+    assert expected_phrase in copies["disclosure"]
+    assert "R$ 50,00" not in copies["pinterest_description"]
+    assert link in copies["telegram"]
+
+
+def test_direct_shopee_and_mercado_livre_domains_infer_brazil():
+    assert infer_market_country("https://s.shopee.com.br/path") == "BR"
+    assert infer_market_country("https://produto.mercadolivre.com.br/MLB-123") == "BR"

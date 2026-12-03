@@ -78,7 +78,7 @@ def test_build_pin_payload_rejects_overlong_callout_and_never_truncates_disclosu
     ("row", "board", "message"),
     [
         ({**ROW, "imagem_url": ""}, "123", "imagem pública HTTPS"),
-        ({**ROW, "link": "https://example.com/item"}, "123", "link afiliado Amazon/EPN válido"),
+        ({**ROW, "link": "https://example.com/item"}, "123", "link afiliado Amazon, EPN, Shopee ou Mercado Livre válido"),
         ({**ROW, "nome": ""}, "123", "nome revisado"),
         ({**ROW, "imagem_autorizada": False}, "123", "direito de usar"),
         (ROW, "board-x", "Board ID"),

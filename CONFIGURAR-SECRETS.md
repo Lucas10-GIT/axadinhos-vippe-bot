@@ -89,7 +89,7 @@ Uma execução avulsa pelo formulário do Actions exige marcar `confirm_publish`
 
 1. Configure `github_token` no Streamlit e confira apenas o indicador de presença.
 2. Configure somente os Secrets dos canais que pretende usar. Mantenha `telegram_publish_enabled=false` e `pinterest_publish_enabled=false` enquanto revisa os dados.
-3. Importe poucos links Amazon/EPN já gerados nos portais oficiais. Preencha os metadados manualmente; confira que o link tem tag/campid e não altere seus parâmetros.
+3. Na aba **Produtos**, selecione o programa afiliado e importe poucos links já gerados no portal da Amazon, EPN, Shopee ou Mercado Livre. Para Amazon/EPN, confira `tag`/`campid`; para Shopee/Mercado Livre, confirme manualmente que o link curto ou roteado foi gerado na sua conta. Não altere a URL nem seus parâmetros.
 4. Confirme que a imagem/arte pode ser usada no Pinterest. Para eBay, obtenha a aprovação escrita EPN apropriada antes de marcar os campos de promoção ou mensageria.
 5. Salve os produtos; novos itens permanecem inativos e não aprovados. Prepare os formatos em **Anúncios** e verifique consentimento antes de compartilhar no WhatsApp.
 6. Ative e aprove manualmente somente produtos revisados.
@@ -98,7 +98,7 @@ Uma execução avulsa pelo formulário do Actions exige marcar `confirm_publish`
 
 ## 4. Diagnóstico rápido
 
-- **Link rejeitado:** confira HTTPS, domínio permitido e rastreamento (`tag` Amazon ou `campid` EPN de 10 dígitos). Encurtadores admitidos: `amzn.to` e `ebay.us`.
+- **Link rejeitado:** confira HTTPS, domínio permitido e rastreamento (`tag` Amazon ou `campid` EPN de 10 dígitos). Para Shopee/Mercado Livre, confirme que o link veio do portal afiliado. Encurtadores reconhecidos: `amzn.to`, `ebay.us`, `shope.ee`, `s.shopee.com.br` e `meli.la`.
 - **Rascunho Amazon sem preço:** comportamento esperado; o app não usa preço estático sem fonte/API licenciada.
 - **Conteúdo ou Pin eBay bloqueado:** confira a aprovação escrita EPN para promoção/conteúdo; para WhatsApp, confira também aprovação de mensageria.
 - **Pin bloqueado:** confira nome, link afiliado, URL pública HTTPS da imagem, confirmação de direito de uso, Board ID e, para eBay, aprovação de promoção.

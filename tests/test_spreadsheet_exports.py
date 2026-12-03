@@ -27,6 +27,15 @@ def test_exports_include_four_formats_with_correct_names_and_mime_types():
     assert all(isinstance(item["data"], bytes) and item["data"] for item in exports.values())
 
 
+def test_exports_accept_a_platform_specific_filename_prefix():
+    exports = build_exports(products(), filename_prefix="axadinhos_vippe_shopee")
+
+    assert exports["CSV"]["file_name"] == "axadinhos_vippe_shopee.csv"
+    assert exports["Excel"]["file_name"] == "axadinhos_vippe_shopee.xlsx"
+    assert exports["TSV"]["file_name"] == "axadinhos_vippe_shopee.tsv"
+    assert exports["JSON"]["file_name"] == "axadinhos_vippe_shopee.json"
+
+
 def test_csv_and_tsv_preserve_portuguese_text_and_table_columns():
     exports = build_exports(products())
 

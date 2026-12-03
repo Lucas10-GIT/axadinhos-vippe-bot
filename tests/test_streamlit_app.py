@@ -6,7 +6,7 @@ from streamlit.testing.v1 import AppTest
 APP_PATH = Path(__file__).resolve().parents[1] / "streamlit_app.py"
 
 
-def test_app_renders_and_imports_amazon_ebay_as_inactive_manual_drafts():
+def test_app_renders_and_imports_supported_programs_as_inactive_manual_drafts():
     app = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
     assert not app.exception
     assert [tab.label for tab in app.tabs] == [
@@ -17,17 +17,37 @@ def test_app_renders_and_imports_amazon_ebay_as_inactive_manual_drafts():
         "📣 Canais",
     ]
 
-    app.text_area[0].set_value("https://amzn.to/test123\nhttps://ebay.us/test456")
+    app.text_area[0].set_value(
+        "https://amzn.to/test123\n"
+        "https://ebay.us/test456\n"
+        "https://s.shopee.com.br/7failwkLxN\n"
+        "https://meli.la/2b4zSqK"
+    )
     app.form_submit_button[0].click()
     app.run()
 
     assert not app.exception
-    assert any("2 produto(s) adicionado(s)" in item.value for item in app.success)
+    assert any("4 produto(s) adicionado(s)" in item.value for item in app.success)
     catalog = app.data_editor[0].value
-    assert catalog["programa"].tolist() == ["Amazon Associados", "eBay Partner Network"]
-    assert catalog["ativo"].tolist() == [False, False]
-    assert catalog["aprovado_publicacao"].tolist() == [False, False]
-    assert catalog["imagem_autorizada"].tolist() == [False, False]
-    assert catalog["market_country"].tolist() == ["", ""]
-    assert catalog["ad_language"].tolist() == ["", ""]
-    assert catalog["market_reviewed"].tolist() == [False, False]
+    assert catalog["programa"].tolist() == [
+        "Amazon Associados",
+        "eBay Partner Network",
+        "Shopee Afiliados",
+        "Mercado Livre Afiliados",
+    ]
+    assert catalog["ativo"].tolist() == [False] * 4
+    assert catalog["aprovado_publicacao"].tolist() == [False] * 4
+    assert catalog["imagem_autorizada"].tolist() == [False] * 4
+    assert catalog["market_country"].tolist() == ["", "", "BR", ""]
+    assert catalog["ad_language"].tolist() == ["", "", "pt-BR", ""]
+    assert catalog["market_reviewed"].tolist() == [False] * 4
+
+    app.selectbox[0].select("Shopee")
+    app.run()
+    assert app.data_editor[0].value["programa"].tolist() == ["Shopee Afiliados"]
+    assert len(app.session_state["products_working_df"]) == 4
+
+    app.selectbox[0].select("Amazon")
+    app.run()
+    assert app.data_editor[0].value["programa"].tolist() == ["Amazon Associados"]
+    assert len(app.session_state["products_working_df"]) == 4

@@ -10,9 +10,16 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 
-def build_exports(frame: pd.DataFrame) -> dict[str, dict[str, Any]]:
+def build_exports(
+    frame: pd.DataFrame,
+    filename_prefix: str = "axadinhos_vippe_produtos",
+) -> dict[str, dict[str, Any]]:
     """Return named, downloadable representations of a product DataFrame."""
     table = frame.copy()
+    safe_prefix = "".join(
+        char if char.isalnum() or char in "_-" else "_"
+        for char in str(filename_prefix).strip()
+    ).strip("_-") or "axadinhos_vippe_produtos"
 
     csv_data = table.to_csv(index=False).encode("utf-8-sig")
     tsv_data = table.to_csv(index=False, sep="\t").encode("utf-8-sig")
@@ -36,22 +43,22 @@ def build_exports(frame: pd.DataFrame) -> dict[str, dict[str, Any]]:
     return {
         "CSV": {
             "data": csv_data,
-            "file_name": "axadinhos_vippe_produtos.csv",
+            "file_name": f"{safe_prefix}.csv",
             "mime": "text/csv; charset=utf-8",
         },
         "Excel": {
             "data": xlsx_data,
-            "file_name": "axadinhos_vippe_produtos.xlsx",
+            "file_name": f"{safe_prefix}.xlsx",
             "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         },
         "TSV": {
             "data": tsv_data,
-            "file_name": "axadinhos_vippe_produtos.tsv",
+            "file_name": f"{safe_prefix}.tsv",
             "mime": "text/tab-separated-values; charset=utf-8",
         },
         "JSON": {
             "data": json_data,
-            "file_name": "axadinhos_vippe_produtos.json",
+            "file_name": f"{safe_prefix}.json",
             "mime": "application/json; charset=utf-8",
         },
     }

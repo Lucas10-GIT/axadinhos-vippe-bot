@@ -28,6 +28,8 @@ MARKETS = {
         "default_language": "pt-BR",
         "amazon_domains": {"amazon.com.br"},
         "ebay_domains": {"ebay.com.br"},
+        "shopee_domains": {"shopee.com.br"},
+        "mercadolivre_domains": {"mercadolivre.com.br"},
     },
     "US": {
         "name": "Estados Unidos",
@@ -75,7 +77,8 @@ LANGUAGES = {
 # affiliate_links.py. Only MARKETS are selectable/templated; known but unconfigured
 # countries are still detected so a manual checkbox cannot override a mismatch.
 DIRECT_DOMAIN_COUNTRIES = {
-    "amazon.com.br": "BR", "ebay.com.br": "BR",
+    "amazon.com.br": "BR", "ebay.com.br": "BR", "shopee.com.br": "BR",
+    "mercadolivre.com.br": "BR",
     "amazon.com": "US", "ebay.com": "US",
     "amazon.ca": "CA", "ebay.ca": "CA",
     "amazon.com.mx": "MX",
@@ -109,12 +112,18 @@ _COPY = {
         "whatsapp_cta": "Confira aqui",
         "whatsapp_amazon_cta": "Confira aqui na Amazon",
         "whatsapp_ebay_cta": "Confira aqui no eBay",
+        "whatsapp_shopee_cta": "Confira na Shopee",
+        "whatsapp_mercadolivre_cta": "Confira no Mercado Livre",
         "instagram_cta": "Link da oferta na bio.",
         "tiktok_cta": "Acesse pelo link do perfil.",
         "amazon_price": "Consulte o preço e a disponibilidade atuais diretamente na Amazon.",
         "ebay_price": "Consulte o preço e a disponibilidade atuais diretamente no eBay.",
+        "shopee_price": "Consulte o preço e a disponibilidade atuais diretamente na Shopee.",
+        "mercadolivre_price": "Consulte o preço e a disponibilidade atuais diretamente no Mercado Livre.",
         "amazon_disclosure": "Como participante do Programa de Associados da Amazon, sou remunerado pelas compras qualificadas efetuadas.",
         "ebay_disclosure": "Publicidade | Link de afiliado eBay: posso receber comissão por compras qualificadas.",
+        "shopee_disclosure": "Publicidade | Link de afiliado Shopee: posso receber comissão por compras qualificadas.",
+        "mercadolivre_disclosure": "Publicidade | Link de afiliado Mercado Livre: posso receber comissão por compras qualificadas.",
         "tags": "#Ofertas #Achadinhos",
         "tiktok_reminder": "Antes de publicar, ative a divulgação de conteúdo comercial aplicável no TikTok.",
         "ebay_messaging_warning": "Não use o formato de mensagem eBay sem aprovação escrita EPN específica para mensageria.",
@@ -124,12 +133,18 @@ _COPY = {
         "whatsapp_cta": "Hier geht's zum Angebot",
         "whatsapp_amazon_cta": "Zum Angebot bei Amazon",
         "whatsapp_ebay_cta": "Zum Angebot bei eBay",
+        "whatsapp_shopee_cta": "Bei Shopee ansehen",
+        "whatsapp_mercadolivre_cta": "Bei Mercado Livre ansehen",
         "instagram_cta": "Link zum Angebot in der Bio.",
         "tiktok_cta": "Zum Angebot über den Link im Profil.",
         "amazon_price": "Preis und Verfügbarkeit bitte direkt bei Amazon prüfen.",
         "ebay_price": "Preis und Verfügbarkeit bitte direkt bei eBay prüfen.",
+        "shopee_price": "Preis und Verfügbarkeit bitte direkt bei Shopee prüfen.",
+        "mercadolivre_price": "Preis und Verfügbarkeit bitte direkt bei Mercado Livre prüfen.",
         "amazon_disclosure": "Werbung | Amazon-Affiliate-Link: Bei qualifizierten Käufen kann ich eine Provision erhalten.",
         "ebay_disclosure": "Werbung | eBay-Affiliate-Link: Bei qualifizierten Käufen kann ich eine Provision erhalten.",
+        "shopee_disclosure": "Werbung | Shopee-Affiliate-Link: Bei qualifizierten Käufen kann ich eine Provision erhalten.",
+        "mercadolivre_disclosure": "Werbung | Mercado Livre-Affiliate-Link: Bei qualifizierten Käufen kann ich eine Provision erhalten.",
         "tags": "#Angebot #Fundstücke",
         "tiktok_reminder": "Aktiviere vor dem Posten die passende Kennzeichnung für kommerzielle Inhalte auf TikTok.",
         "ebay_messaging_warning": "Verwende eBay-Nachrichtenformate nur mit gesonderter schriftlicher EPN-Genehmigung für Nachrichten.",
@@ -139,12 +154,18 @@ _COPY = {
         "whatsapp_cta": "See the offer",
         "whatsapp_amazon_cta": "See it on Amazon",
         "whatsapp_ebay_cta": "See it on eBay",
+        "whatsapp_shopee_cta": "See it on Shopee",
+        "whatsapp_mercadolivre_cta": "See it on Mercado Livre",
         "instagram_cta": "Offer link in bio.",
         "tiktok_cta": "Find it through the profile link.",
         "amazon_price": "Check the current price and availability directly on Amazon.",
         "ebay_price": "Check the current price and availability directly on eBay.",
+        "shopee_price": "Check the current price and availability directly on Shopee.",
+        "mercadolivre_price": "Check the current price and availability directly on Mercado Livre.",
         "amazon_disclosure": "Advertisement | Amazon affiliate link: I may earn a commission from qualifying purchases.",
         "ebay_disclosure": "Advertisement | eBay affiliate link: I may earn a commission from qualifying purchases.",
+        "shopee_disclosure": "Advertisement | Shopee affiliate link: I may earn a commission from qualifying purchases.",
+        "mercadolivre_disclosure": "Advertisement | Mercado Livre affiliate link: I may earn a commission from qualifying purchases.",
         "tags": "#Deals #Finds",
         "tiktok_reminder": "Before posting, enable TikTok's applicable commercial content disclosure.",
         "ebay_messaging_warning": "Do not use eBay messaging formats without separate written EPN approval for messaging.",
@@ -154,12 +175,18 @@ _COPY = {
         "whatsapp_cta": "Voir l'offre",
         "whatsapp_amazon_cta": "Voir sur Amazon",
         "whatsapp_ebay_cta": "Voir sur eBay",
+        "whatsapp_shopee_cta": "Voir sur Shopee",
+        "whatsapp_mercadolivre_cta": "Voir sur Mercado Livre",
         "instagram_cta": "Lien de l'offre dans la bio.",
         "tiktok_cta": "Retrouvez l'offre via le lien du profil.",
         "amazon_price": "Vérifiez le prix et la disponibilité actuels directement sur Amazon.",
         "ebay_price": "Vérifiez le prix et la disponibilité actuels directement sur eBay.",
+        "shopee_price": "Vérifiez le prix et la disponibilité actuels directement sur Shopee.",
+        "mercadolivre_price": "Vérifiez le prix et la disponibilité actuels directement sur Mercado Livre.",
         "amazon_disclosure": "Publicité | Lien affilié Amazon : je peux percevoir une commission sur les achats éligibles.",
         "ebay_disclosure": "Publicité | Lien affilié eBay : je peux percevoir une commission sur les achats éligibles.",
+        "shopee_disclosure": "Publicité | Lien affilié Shopee : je peux percevoir une commission sur les achats éligibles.",
+        "mercadolivre_disclosure": "Publicité | Lien affilié Mercado Livre : je peux percevoir une commission sur les achats éligibles.",
         "tags": "#BonsPlans #Trouvailles",
         "tiktok_reminder": "Avant de publier, activez la mention de contenu commercial applicable sur TikTok.",
         "ebay_messaging_warning": "N'utilisez pas les formats de messagerie eBay sans autorisation écrite distincte de l'EPN pour la messagerie.",
@@ -169,12 +196,18 @@ _COPY = {
         "whatsapp_cta": "Scopri l'offerta",
         "whatsapp_amazon_cta": "Scopri su Amazon",
         "whatsapp_ebay_cta": "Scopri su eBay",
+        "whatsapp_shopee_cta": "Scopri su Shopee",
+        "whatsapp_mercadolivre_cta": "Scopri su Mercado Livre",
         "instagram_cta": "Link all'offerta nella bio.",
         "tiktok_cta": "Trovi l'offerta tramite il link del profilo.",
         "amazon_price": "Verifica prezzo e disponibilità aggiornati direttamente su Amazon.",
         "ebay_price": "Verifica prezzo e disponibilità aggiornati direttamente su eBay.",
+        "shopee_price": "Verifica prezzo e disponibilità aggiornati direttamente su Shopee.",
+        "mercadolivre_price": "Verifica prezzo e disponibilità aggiornati direttamente su Mercado Livre.",
         "amazon_disclosure": "Pubblicità | Link affiliato Amazon: potrei ricevere una commissione sugli acquisti idonei.",
         "ebay_disclosure": "Pubblicità | Link affiliato eBay: potrei ricevere una commissione sugli acquisti idonei.",
+        "shopee_disclosure": "Pubblicità | Link affiliato Shopee: potrei ricevere una commissione sugli acquisti idonei.",
+        "mercadolivre_disclosure": "Pubblicità | Link affiliato Mercado Livre: potrei ricevere una commissione sugli acquisti idonei.",
         "tags": "#Offerte #Occasioni",
         "tiktok_reminder": "Prima di pubblicare, attiva la dichiarazione di contenuto commerciale applicabile su TikTok.",
         "ebay_messaging_warning": "Non usare i formati di messaggistica eBay senza un'approvazione EPN scritta e specifica per la messaggistica.",
@@ -184,12 +217,18 @@ _COPY = {
         "whatsapp_cta": "Ver la oferta",
         "whatsapp_amazon_cta": "Ver en Amazon",
         "whatsapp_ebay_cta": "Ver en eBay",
+        "whatsapp_shopee_cta": "Ver en Shopee",
+        "whatsapp_mercadolivre_cta": "Ver en Mercado Livre",
         "instagram_cta": "Enlace a la oferta en la bio.",
         "tiktok_cta": "Encuentra la oferta en el enlace del perfil.",
         "amazon_price": "Consulta el precio y la disponibilidad actuales directamente en Amazon.",
         "ebay_price": "Consulta el precio y la disponibilidad actuales directamente en eBay.",
+        "shopee_price": "Consulta el precio y la disponibilidad actuales directamente en Shopee.",
+        "mercadolivre_price": "Consulta el precio y la disponibilidad actuales directamente en Mercado Livre.",
         "amazon_disclosure": "Publicidad | Enlace de afiliado de Amazon: puedo recibir una comisión por compras que cumplan los requisitos.",
         "ebay_disclosure": "Publicidad | Enlace de afiliado de eBay: puedo recibir una comisión por compras que cumplan los requisitos.",
+        "shopee_disclosure": "Publicidad | Enlace de afiliado de Shopee: puedo recibir una comisión por compras que cumplan los requisitos.",
+        "mercadolivre_disclosure": "Publicidad | Enlace de afiliado de Mercado Livre: puedo recibir una comisión por compras que cumplan los requisitos.",
         "tags": "#Ofertas #Hallazgos",
         "tiktok_reminder": "Antes de publicar, activa la divulgación de contenido comercial aplicable en TikTok.",
         "ebay_messaging_warning": "No uses formatos de mensajería de eBay sin una aprobación escrita y específica de EPN para mensajería.",
@@ -247,11 +286,12 @@ def infer_market_country(link: Any) -> str:
     except ValueError:
         return ""
     program = affiliate_program(link)
-    if program not in {"amazon", "ebay"}:
+    if program not in {"amazon", "ebay", "shopee", "mercadolivre"}:
         return ""
     for domain, code in DIRECT_DOMAIN_COUNTRIES.items():
         if host == domain or host.endswith("." + domain):
-            if domain.startswith(program + "."):
+            prefix = "mercadolivre." if program == "mercadolivre" else program + "."
+            if domain.startswith(prefix):
                 return code
     return ""
 
@@ -267,7 +307,7 @@ def validate_market_context(row: Any, language_code: str | None = None) -> list[
     if language not in LANGUAGES:
         errors.append("Escolha um idioma de anúncio suportado.")
     if not is_valid_affiliate_link(link):
-        errors.append("O destino precisa ser um link afiliado Amazon/EPN válido.")
+        errors.append("O destino precisa ser um link afiliado Amazon, EPN, Shopee ou Mercado Livre válido.")
     if country in MARKETS and is_valid_affiliate_link(link):
         inferred = infer_market_country(link)
         if inferred and inferred != country:
@@ -316,13 +356,13 @@ def build_localized_market_copies(row: Any, language_code: str | None = None) ->
         )
 
     strings = _COPY[LANGUAGES[language]["base"]]
-    price_key = "amazon_price" if program == "amazon" else "ebay_price"
-    disclosure_key = "amazon_disclosure" if program == "amazon" else "ebay_disclosure"
+    price_key = f"{program}_price"
+    disclosure_key = f"{program}_disclosure"
     price_note = strings[price_key]
     disclosure = strings[disclosure_key]
     whatsapp_warning = ""
 
-    whatsapp_cta_key = "whatsapp_amazon_cta" if program == "amazon" else "whatsapp_ebay_cta"
+    whatsapp_cta_key = f"whatsapp_{program}_cta"
     whatsapp = "\n\n".join([
         strings["intro"],
         *([callout] if callout and LANGUAGES[language]["base"] == "pt" else []),

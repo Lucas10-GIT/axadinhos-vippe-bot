@@ -5,6 +5,8 @@ AMAZON = "https://www.amazon.com.br/dp/B000000000?tag=axadinhos-20&linkCode=ll1"
 AMAZON_SHORT = "https://amzn.to/abc123"
 EBAY = "https://www.ebay.com/itm/123456?mkevt=1&mkcid=1&mkrid=711-53200-19255-0&campid=1234567890&toolid=10050"
 EBAY_SHORT = "https://ebay.us/xyz123"
+SHOPEE_SHORT = "https://s.shopee.com.br/7failwkLxN"
+MERCADOLIVRE_SHORT = "https://meli.la/2b4zSqK"
 
 
 def test_extract_links_from_multiline_text_without_rewriting_urls():
@@ -25,6 +27,41 @@ def test_ebay_direct_links_require_ten_digit_campaign_id_or_official_short_domai
     assert is_valid_affiliate_link(EBAY_SHORT)
     assert "campid" in affiliate_link_error("https://www.ebay.com/itm/123456")
     assert not is_valid_affiliate_link("https://ebay.com.evil.example/itm/123?campid=1234567890")
+
+
+def test_shopee_and_mercado_livre_accept_only_allowlisted_https_domains():
+    assert is_valid_affiliate_link(SHOPEE_SHORT)
+    assert is_valid_affiliate_link("https://www.shopee.com.br/product/123")
+    assert is_valid_affiliate_link(MERCADOLIVRE_SHORT)
+    assert is_valid_affiliate_link("https://produto.mercadolivre.com.br/MLB-123")
+    assert not is_valid_affiliate_link("http://s.shopee.com.br/link")
+    assert not is_valid_affiliate_link("https://shopee.com.br.evil.example/product/123")
+    assert not is_valid_affiliate_link("https://meli.la.evil.example/item")
+
+
+def test_platform_filtered_import_rejects_other_programs_and_keeps_affiliate_urls():
+    result = import_product_links(
+        f"{SHOPEE_SHORT}\n{MERCADOLIVRE_SHORT}",
+        program_filter="shopee",
+    )
+    assert [row["link"] for row in result["products"]] == [SHOPEE_SHORT]
+    assert result["products"][0]["programa"] == "shopee"
+    assert result["products"][0]["market_country"] == "BR"
+    assert result["products"][0]["ativo"] is False
+    assert result["products"][0]["aprovado_publicacao"] is False
+    assert result["incompatible"] == [MERCADOLIVRE_SHORT]
+    assert "Confirme manualmente" in result["diagnostics"][0]["nota"]
+
+
+def test_mercado_livre_short_link_is_created_as_manual_unapproved_draft():
+    result = import_product_links(MERCADOLIVRE_SHORT, program_filter="mercadolivre")
+    product = result["products"][0]
+    assert product["link"] == MERCADOLIVRE_SHORT
+    assert product["programa"] == "mercadolivre"
+    assert product["market_country"] == ""
+    assert product["market_reviewed"] is False
+    assert product["ativo"] is False
+    assert product["aprovado_publicacao"] is False
 
 
 def test_link_key_normalizes_host_case_and_fragment_but_preserves_attribution_query():

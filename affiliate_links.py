@@ -1,4 +1,4 @@
-"""Allowlisted affiliate-link validation for Amazon Associates and eBay Partner Network."""
+"""Allowlisted affiliate-link validation for supported Brazilian affiliate programs."""
 from __future__ import annotations
 
 import re
@@ -19,6 +19,10 @@ EBAY_MARKETPLACES = {
 }
 EBAY_TRACKING_HOSTS = {"rover.ebay.com"}
 EBAY_SHORT_HOSTS = {"ebay.us"}
+SHOPEE_MARKETPLACES = {"shopee.com.br"}
+SHOPEE_SHORT_HOSTS = {"shope.ee"}
+MERCADOLIVRE_MARKETPLACES = {"mercadolivre.com.br"}
+MERCADOLIVRE_SHORT_HOSTS = {"meli.la"}
 
 AMAZON_DISCLOSURE = (
     "Como participante do Programa de Associados da Amazon, sou remunerado pelas compras qualificadas efetuadas."
@@ -76,14 +80,21 @@ def affiliate_program(value: Any) -> str | None:
         or _host_matches(host, EBAY_MARKETPLACES)
     ):
         return "ebay"
+    if host in SHOPEE_SHORT_HOSTS or _host_matches(host, SHOPEE_MARKETPLACES):
+        return "shopee"
+    if host in MERCADOLIVRE_SHORT_HOSTS or _host_matches(host, MERCADOLIVRE_MARKETPLACES):
+        return "mercadolivre"
     return None
 
 
 def affiliate_program_label(value: Any) -> str:
     program = affiliate_program(value)
-    return {"amazon": "Amazon Associados", "ebay": "eBay Partner Network"}.get(
-        program, "Não suportado"
-    )
+    return {
+        "amazon": "Amazon Associados",
+        "ebay": "eBay Partner Network",
+        "shopee": "Shopee Afiliados",
+        "mercadolivre": "Mercado Livre Afiliados",
+    }.get(program, "Não suportado")
 
 
 def explicit_true(value: Any) -> bool:
@@ -125,7 +136,13 @@ def affiliate_link_error(value: Any) -> str:
             return ""
         return "O link direto do eBay precisa conter o campid de 10 dígitos da EPN; links ebay.us também são aceitos."
 
-    return "O domínio não é um link Amazon ou eBay suportado."
+    if host in SHOPEE_SHORT_HOSTS or _host_matches(host, SHOPEE_MARKETPLACES):
+        return ""
+
+    if host in MERCADOLIVRE_SHORT_HOSTS or _host_matches(host, MERCADOLIVRE_MARKETPLACES):
+        return ""
+
+    return "O domínio não pertence a Amazon, eBay, Shopee ou Mercado Livre suportados."
 
 
 def is_valid_affiliate_link(value: Any) -> bool:
@@ -138,12 +155,21 @@ def affiliate_disclosure(value: Any) -> str:
         return AMAZON_DISCLOSURE
     if program == "ebay":
         return EBAY_DISCLOSURE
+    if program == "shopee":
+        return "Publicidade | Link de afiliado Shopee: posso receber comissão por compras qualificadas."
+    if program == "mercadolivre":
+        return "Publicidade | Link de afiliado Mercado Livre: posso receber comissão por compras qualificadas."
     return "Link de afiliado: posso receber comissão por compras qualificadas."
 
 
 def affiliate_destination(value: Any) -> str:
     program = affiliate_program(value)
-    return {"amazon": "na Amazon", "ebay": "no eBay"}.get(program, "na loja")
+    return {
+        "amazon": "na Amazon",
+        "ebay": "no eBay",
+        "shopee": "na Shopee",
+        "mercadolivre": "no Mercado Livre",
+    }.get(program, "na loja")
 
 
 def contains_amazon_price_claim(value: Any) -> bool:

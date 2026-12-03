@@ -4,11 +4,13 @@ Aplicativo Streamlit para preparar ofertas de afiliados e publicar ofertas aprov
 
 ## Programas afiliados aceitos
 
-O importador aceita links já gerados no **Amazon Associados** e na **eBay Partner Network (EPN)**. Ele preserva a URL inteira, inclusive os parâmetros de atribuição, mas não cria links afiliados, não abre páginas de produto, não raspa HTML, não segue redirecionamentos e não chama APIs de afiliados. Links diretos da Amazon precisam ter `tag`; links `amzn.to` também são aceitos. Links diretos do eBay precisam incluir o `campid` EPN de 10 dígitos; o encurtador oficial `ebay.us` também é aceito. O usuário deve gerar/copiar os links no portal do respectivo programa.
+O importador aceita links já gerados no **Amazon Associados**, **eBay Partner Network (EPN)**, **Shopee Afiliados** e **Mercado Livre Afiliados**. Ele preserva a URL inteira, inclusive os parâmetros de atribuição, mas não cria links afiliados, não abre páginas de produto, não raspa HTML, não segue redirecionamentos e não chama APIs de afiliados. Links diretos da Amazon precisam ter `tag`; links `amzn.to` também são aceitos. Links diretos do eBay precisam incluir o `campid` EPN de 10 dígitos; `ebay.us` também é aceito. Para Shopee e Mercado Livre, os domínios HTTPS reconhecidos são `shopee.com.br`/`shope.ee` e `mercadolivre.com.br`/`meli.la`. Links curtos ou roteados devem ser copiados do portal de afiliados e confirmados manualmente; o app não verifica nem fabrica atribuição. Não cole links de produto comuns como se fossem links afiliados.
 
 Links importados entram com dados vazios, inativos, sem aprovação e sem autorização de imagem. Preencha título/categoria/imagem manualmente e confira a atribuição antes de salvar. Para Amazon, o gerador **não inclui preço estático** e bloqueia valores monetários explícitos em título/chamada: preço e disponibilidade devem ser consultados na página Amazon, a menos que no futuro exista API licenciada configurada. A plataforma não usa imagens de produto Amazon por scraping. Só marque **Tenho direito de usar a imagem/arte** se o material for seu ou houver autorização válida.
 
 Para eBay, antes de preparar conteúdo próprio ou publicar, marque **Aprovação escrita EPN para promoção/conteúdo** somente se essa aprovação tiver sido obtida. O texto de WhatsApp e o handoff ficam bloqueados até a aprovação escrita específica da EPN para mensagens. Os links eBay não são alterados pelo app.
+
+Na aba **Produtos**, o seletor **Programa afiliado / planilha** separa a visualização, edição e exportação. Ao escolher Amazon, eBay, Shopee ou Mercado Livre, a tabela e os downloads contêm apenas os produtos daquele programa. A opção **Todos os programas** mostra o catálogo completo. Salvar qualquer visão atualiza o único catálogo mestre (`data/products.csv`) sem apagar registros das demais plataformas. A importação em lote também é limitada à plataforma escolhida; links de outro programa são rejeitados naquela visão. CSV, Excel, TSV e JSON recebem nomes de arquivo específicos da plataforma.
 
 ## País de destino, idioma do anúncio e link afiliado
 
@@ -18,7 +20,7 @@ Antes de gerar cópias, uma pessoa precisa confirmar a combinação país/idioma
 
 Os modelos de texto são localizados em português, alemão, inglês, francês, italiano e espanhol; o nome do produto continua exatamente como foi cadastrado, e chamadas personalizadas em português não são inseridas em peças de outro idioma. O preço de referência da tabela não é copiado para os rascunhos. Estes textos são prévias sujeitas a revisão: confira as divulgações comerciais e exigências legais e de cada plataforma no país-alvo antes de compartilhar.
 
-A Shopee foi retirada do fluxo ativo. Os quatro registros anteriores foram preservados, sem possibilidade de publicação, em `data/archive/shopee_products_legacy.csv`; o catálogo principal não os carrega.
+Os quatro produtos Shopee que estavam arquivados foram restaurados no catálogo como rascunhos inativos e não aprovados. A revisão de mercado e autorização de imagem foram removidas; confira os links e metadados antes de qualquer uso.
 
 ## Conteúdo copiável
 
@@ -40,7 +42,7 @@ O GitHub Actions processa no máximo uma oferta por execução. O cron a cada qu
 
 ## Dados e painel
 
-O painel reúne produtos, atividade registrada, comissão estimada e pendências. **Atenção agora** mostra dados incompletos, links sem rastreamento válido, autorização de imagem ausente e aprovações EPN pendentes. As visões rápidas do catálogo são somente leitura; não alteram aprovação nem elegibilidade. A tabela pode ser baixada em CSV, Excel, TSV ou JSON.
+O painel reúne produtos, atividade registrada, comissão estimada e pendências. **Atenção agora** mostra dados incompletos, links sem rastreamento válido, autorização de imagem ausente e aprovações EPN pendentes. As visões rápidas do catálogo são somente leitura; não alteram aprovação nem elegibilidade. Os downloads CSV, Excel, TSV e JSON acompanham a plataforma selecionada na aba Produtos.
 
 ## APIs e credenciais
 
@@ -59,6 +61,10 @@ python -m pytest -q
 
 ## Fontes oficiais
 
+- [Shopee — como gerar links de afiliado ou ID de produto](https://help.shopee.com.br/portal/10/article/128461-Como-gerar-seus-links-de-Afiliado-ou-ID-de-produto-para-compartilhar)
+- [Shopee — programa de afiliados](https://shopee.com.br/m/afiliados)
+- [Mercado Livre — Afiliados e Criadores](https://www.mercadolivre.com.br/l/afiliados-home)
+- [Mercado Livre — termos de uso do programa](https://www.mercadolivre.com.br/ajuda/30228)
 - [Telegram Bot API — sendMessage](https://core.telegram.org/bots/api#sendmessage)
 - [Amazon Associates Brasil — Contrato Operacional](https://associados.amazon.com.br/help/operating/agreement/)
 - [Amazon Associates Brasil — Políticas do Programa](https://associados.amazon.com.br/help/operating/policies/)
