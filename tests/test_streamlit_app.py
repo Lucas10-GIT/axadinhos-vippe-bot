@@ -11,6 +11,7 @@ def test_app_renders_and_imports_supported_programs_as_inactive_manual_drafts():
     assert not app.exception
     assert [tab.label for tab in app.tabs] == [
         "📊 Painel",
+        "🔎 Sugestões",
         "📋 Produtos",
         "🌍 Mercados",
         "📢 Anúncios",

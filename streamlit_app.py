@@ -40,6 +40,16 @@ from pinterest_publisher import PinterestPublisherError, build_pin_payload
 from telegram_publisher import TelegramPublisherError, build_telegram_payload
 from social_copy import SocialCopyError, build_manual_copies
 from spreadsheet_exports import build_exports
+from suggestion_engine import (
+    PERFORMANCE_TEMPLATE_COLUMNS,
+    TREND_TEMPLATE_COLUMNS,
+    SuggestionDataError,
+    normalize_performance_report,
+    normalize_trend_report,
+    rank_opportunities,
+    read_uploaded_report,
+    template_csv,
+)
 from whatsapp_webhook import (
     WhatsAppDraftWebhookError,
     send_whatsapp_draft_webhook,
@@ -199,8 +209,8 @@ if st.session_state.pop("products_remote_refresh", False):
 if not cloud:
     st.warning("A visualização está disponível, mas github_token precisa estar configurado para salvar produtos.")
 
-panel, products, markets_tab, ads, channels_tab = st.tabs([
-    "📊 Painel", "📋 Produtos", "🌍 Mercados", "📢 Anúncios", "📣 Canais"
+panel, suggestions_tab, products, markets_tab, ads, channels_tab = st.tabs([
+    "📊 Painel", "🔎 Sugestões", "📋 Produtos", "🌍 Mercados", "📢 Anúncios", "📣 Canais"
 ])
 
 with panel:
@@ -312,6 +322,200 @@ with panel:
             )
         else:
             st.info("Nenhuma oferta está ativa, aprovada e elegível para o Pinterest.")
+
+with suggestions_tab:
+    st.subheader("🔎 10 oportunidades do mês")
+    st.caption(
+        "Compare sinais de mercado de TikTok Shop, Shopee e Amazon com seus próprios cliques, pedidos e comissões mensais."
+    )
+    st.info(
+        "Os dados não são preenchidos por estimativa do app. Envie um arquivo de tendências obtido de uma fonte que você está autorizado a usar "
+        "e, se disponível, seu relatório mensal de afiliados. A página não acessa contas privadas, não raspa marketplaces e não altera o catálogo nem publica produtos."
+        " Os arquivos são processados nesta sessão e não são salvos no catálogo do GitHub."
+    )
+    st.markdown(
+        "Para TikTok Shop, use dados que você possa exportar ou consultar legitimamente na Central do Vendedor; "
+        "consulte o [guia oficial de Oportunidades de Produtos](https://seller.tiktok.com/br/blog/como-encontrar-os-produtos-mais-vendidos-no-tiktok-shop-brasil-um-guia-para-vendedores/10026318/?lang=pt-BR). "
+        "Não extraia dados do SoldTrack por robôs nem em massa; confira os [termos do serviço](https://soldtrack.io/termos)."
+    )
+
+    template_col_a, template_col_b = st.columns(2)
+    template_col_a.download_button(
+        "Baixar modelo de tendências CSV",
+        data=template_csv(TREND_TEMPLATE_COLUMNS),
+        file_name="modelo_tendencias_produtos.csv",
+        mime="text/csv",
+        key="download_trend_template",
+    )
+    template_col_b.download_button(
+        "Baixar modelo de desempenho CSV",
+        data=template_csv(PERFORMANCE_TEMPLATE_COLUMNS),
+        file_name="modelo_desempenho_afiliados.csv",
+        mime="text/csv",
+        key="download_affiliate_template",
+    )
+    with st.expander("Como preparar os arquivos", expanded=False):
+        st.markdown(
+            "**Tendências:** preencha `mes` no formato `AAAA-MM`, `plataforma` (TikTok Shop, Shopee ou Amazon), "
+            "`produto` e `vendas_30d`. Categoria, preço, crescimento, número de ofertas concorrentes, fonte e URL da fonte são opcionais. "
+            "Use uma linha por produto/plataforma/mês."
+        )
+        st.markdown(
+            "**Seus resultados:** use `mes`, `plataforma`, `produto`, `cliques`, `pedidos` e `comissao_brl`. "
+            "O cruzamento usa plataforma, mês e nome do produto normalizado (sem diferença de maiúsculas ou acentos); nomes distintos não serão aproximados. "
+            "Envie apenas um relatório acumulado por produto e mês para evitar somar o mesmo período duas vezes."
+        )
+        st.markdown(
+            "**Índice:** dentro de cada plataforma, tendência considera vendas (60%), crescimento (25%) e menor concorrência (15%), "
+            "renormalizando pesos quando algum sinal opcional falta. O índice dos seus dados considera conversão (70%) e comissão por clique (30%)."
+        )
+
+    upload_trend_col, upload_performance_col = st.columns(2)
+    trend_upload = upload_trend_col.file_uploader(
+        "Arquivo de tendências de mercado",
+        type=["csv", "xlsx"],
+        key="suggestion_trend_upload",
+        help="Use o modelo baixado acima. A planilha deve ter somente dados que você pode usar.",
+    )
+    performance_upload = upload_performance_col.file_uploader(
+        "Relatório mensal dos seus afiliados (opcional)",
+        type=["csv", "xlsx"],
+        key="suggestion_performance_upload",
+        help="O relatório melhora a classificação quando o produto e o mês correspondem exatamente.",
+    )
+
+    trend_table = None
+    affiliate_table = None
+    if trend_upload is not None:
+        try:
+            trend_raw = read_uploaded_report(trend_upload.getvalue(), trend_upload.name)
+            trend_table, trend_warnings = normalize_trend_report(trend_raw)
+            for warning in trend_warnings:
+                st.warning(warning)
+        except SuggestionDataError as exc:
+            st.error(str(exc))
+        except Exception as exc:
+            st.error(f"Erro ao validar o arquivo de tendências: {exc}")
+
+    if performance_upload is not None:
+        try:
+            performance_raw = read_uploaded_report(performance_upload.getvalue(), performance_upload.name)
+            affiliate_table, performance_warnings = normalize_performance_report(performance_raw)
+            for warning in performance_warnings:
+                st.warning(warning)
+        except SuggestionDataError as exc:
+            st.error(str(exc))
+        except Exception as exc:
+            st.error(f"Erro ao validar o relatório de afiliados: {exc}")
+
+    if trend_table is None:
+        st.info(
+            "Envie um arquivo de tendências para montar a lista. O arquivo de modelo contém apenas cabeçalhos, sem produtos ou números fictícios."
+        )
+    else:
+        available_months = sorted(trend_table["mes"].dropna().unique(), reverse=True)
+        selected_suggestion_month = st.selectbox(
+            "Mês de referência",
+            available_months,
+            key="suggestion_month_filter",
+        )
+        ranked_opportunities = rank_opportunities(
+            trend_table,
+            performance=affiliate_table,
+            month=selected_suggestion_month,
+            limit=10,
+        )
+        available_platforms = set(ranked_opportunities["plataforma"])
+        platform_options = [
+            "Todas",
+            *[platform for platform in ("TikTok Shop", "Shopee", "Amazon") if platform in available_platforms],
+        ]
+        platform_filter = st.selectbox(
+            "Comparar plataformas",
+            platform_options,
+            key="suggestion_platform_filter",
+        )
+        shown_opportunities = ranked_opportunities.copy()
+        if platform_filter != "Todas":
+            shown_opportunities = shown_opportunities.loc[
+                shown_opportunities["plataforma"].eq(platform_filter)
+            ].copy()
+
+        trend_count = len(ranked_opportunities)
+        matched_count = int(ranked_opportunities["dados_afiliado_mes"].sum()) if trend_count else 0
+        reliable_count = int(ranked_opportunities["cliques"].ge(10).sum()) if trend_count else 0
+        metric_a, metric_b, metric_c = st.columns(3)
+        metric_a.metric("Sugestões no mês", trend_count)
+        metric_b.metric("Com relatório próprio correspondente", matched_count)
+        metric_c.metric("Com 10+ cliques próprios", reliable_count)
+
+        if affiliate_table is None:
+            st.warning(
+                "Sem relatório mensal de afiliados: a lista será ordenada apenas pelos sinais de tendência; conversão própria não será presumida."
+            )
+        elif matched_count == 0:
+            st.warning(
+                "Nenhum nome/plataforma/mês da lista encontrou correspondência exata no relatório. Confira a grafia dos produtos e o mês carregado."
+            )
+        elif reliable_count == 0:
+            st.info("Há linhas correspondentes, mas nenhuma tem 10 cliques no mês; o ranking prioriza tendências e mostra seus números sem tratá-los como prova de conversão.")
+
+        display_names = {
+            "plataforma": "Plataforma",
+            "produto": "Produto",
+            "categoria": "Categoria",
+            "preco_brl": "Preço (R$)",
+            "vendas_30d": "Vendas sinalizadas (30d)",
+            "crescimento_pct": "Crescimento (%)",
+            "ofertas_concorrentes": "Ofertas concorrentes",
+            "cliques": "Cliques do mês",
+            "pedidos": "Pedidos do mês",
+            "conversao_pct": "Conversão (%)",
+            "comissao_brl": "Comissão (R$)",
+            "comissao_por_clique": "Comissão/clique (R$)",
+            "indice_tendencia": "Índice de tendência",
+            "indice_afiliado": "Índice dos seus dados",
+            "indice_oportunidade": "Índice comparativo",
+            "dados_afiliado_mes": "Relatório correspondente",
+            "confianca": "Cobertura dos dados",
+            "fonte": "Fonte",
+            "url_fonte": "Link da fonte",
+        }
+        show_columns = [
+            "plataforma", "produto", "categoria", "preco_brl", "vendas_30d",
+            "crescimento_pct", "ofertas_concorrentes", "cliques", "pedidos",
+            "conversao_pct", "comissao_brl", "comissao_por_clique",
+            "indice_tendencia", "indice_afiliado", "indice_oportunidade",
+            "dados_afiliado_mes", "confianca", "fonte", "url_fonte",
+        ]
+        st.dataframe(
+            shown_opportunities[show_columns].rename(columns=display_names),
+            width="stretch",
+            hide_index=True,
+            column_config={
+                "Link da fonte": st.column_config.LinkColumn("Link da fonte"),
+                "Conversão (%)": st.column_config.NumberColumn(format="%.2f"),
+                "Comissão (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
+                "Comissão/clique (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
+                "Índice de tendência": st.column_config.NumberColumn(format="%.1f / 100"),
+                "Índice dos seus dados": st.column_config.NumberColumn(format="%.1f / 100"),
+                "Índice comparativo": st.column_config.NumberColumn(format="%.1f / 100"),
+            },
+        )
+        st.caption(
+            "O índice compara posições relativas dentro de cada plataforma; volumes brutos de fontes diferentes não são comparados diretamente e não é previsão de vendas. "
+            "Quando há pelo menos 10 cliques correspondentes, combina tendência (70%) e seus resultados (30%); "
+            "com menos dados, a tendência define a ordem. O nome do produto, plataforma e mês precisam corresponder."
+        )
+        if not shown_opportunities.empty:
+            comparison = (
+                ranked_opportunities.groupby("plataforma", as_index=False)["indice_oportunidade"]
+                .mean()
+                .sort_values("indice_oportunidade", ascending=False)
+                .set_index("plataforma")
+            )
+            st.markdown("**Comparação das plataformas na lista do mês**")
+            st.bar_chart(comparison, horizontal=True, height=220, width="stretch")
 
 with products:
     st.subheader("📋 Planilha de produtos")

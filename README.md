@@ -44,6 +44,16 @@ O GitHub Actions processa no máximo uma oferta por execução. O cron a cada qu
 
 O painel reúne produtos, atividade registrada, comissão estimada e pendências. **Atenção agora** mostra dados incompletos, links sem rastreamento válido, produto inativo ou aguardando a aprovação única de publicação. Os status por canal indicam a entrega e não são aprovações adicionais. As visões rápidas do catálogo são somente leitura; os downloads CSV, Excel, TSV e JSON acompanham a plataforma selecionada e exibem somente a aprovação de publicação.
 
+## Sugestões de produtos em alta
+
+A aba **Sugestões** é separada do catálogo operacional e mostra até 10 oportunidades do mês para TikTok Shop, Shopee e Amazon. Ela cruza um arquivo de sinais de tendência com um relatório mensal de afiliados opcional. Baixe os modelos vazios na própria página; não há produtos, métricas ou previsões de exemplo pré-carregados.
+
+O arquivo de tendências requer `mes` (`AAAA-MM`), `plataforma`, `produto` e `vendas_30d`. Categoria, preço em reais, crescimento percentual, ofertas concorrentes, fonte e URL da fonte são opcionais. O relatório de afiliados usa `mes`, `plataforma`, `produto`, `cliques`, `pedidos` e `comissao_brl`. O cruzamento exige mês e plataforma iguais, além do nome do produto após normalização de maiúsculas e acentos; não é feito pareamento aproximado. Evite carregar mais de uma exportação acumulada para o mesmo produto e mês.
+
+O índice de tendência usa percentis por plataforma para vendas (60%), crescimento (25%) e menor concorrência (15%), renormalizando os pesos quando faltam sinais opcionais. O índice dos seus dados usa conversão (70%) e comissão por clique (30%). Com ao menos 10 cliques correspondentes, o índice comparativo combina tendência (70%) e dados próprios (30%); com menos dados, ordena apenas pela tendência. Dez cliques é uma regra operacional de cautela, não uma garantia estatística. O índice não é taxa de conversão nem previsão de vendas. Dados importados são usados somente na sessão do Streamlit e não são salvos no catálogo do GitHub.
+
+O app não conecta diretamente aos portais nem consulta tendências automaticamente. Carregue apenas relatórios e dados que você esteja autorizado a usar. A ferramenta oficial Oportunidades de Produtos do TikTok Shop pode servir como referência para contas elegíveis; o próprio SoldTrack proíbe extração automatizada/em massa em seus termos. As sugestões não são aprovadas automaticamente nem entram na fila de publicação.
+
 ## APIs e credenciais
 
 Não há segredo Amazon ou eBay necessário para importar links prontos. A API não está integrada. A Creators API da Amazon exige participação no programa do marketplace-alvo, cadastro para acesso e credenciais; a documentação atualmente lista requisito de 10 vendas qualificadas nos últimos 30 dias. A Browse API do eBay requer token de aplicação e não substitui a geração de URLs EPN rastreadas. Não tente contornar aprovação por scraping.
@@ -52,7 +62,7 @@ Veja [CONFIGURAR-SECRETS.md](CONFIGURAR-SECRETS.md) para os nomes dos Secrets e 
 
 ## Testes locais
 
-Os testes usam sessões falsas; não fazem chamadas reais aos programas de afiliados, GitHub, Telegram, Pinterest ou webhook. Eles cobrem preservação de link, validação de tags/campaign ID, disclosures, pré-validação, gates de aprovação, envio sequencial e falhas parciais.
+Os testes usam sessões falsas; não fazem chamadas reais aos programas de afiliados, GitHub, Telegram, Pinterest ou webhook. Eles cobrem importação de relatórios e ranking mensal, preservação de link, validação de tags/campaign ID, disclosures, pré-validação, gates de aprovação, envio sequencial e falhas parciais.
 
 ```bash
 python -m pip install -r requirements.txt -r requirements-dev.txt
@@ -61,6 +71,7 @@ python -m pytest -q
 
 ## Fontes oficiais
 
+- [TikTok Shop — como encontrar produtos mais vendidos e oportunidades](https://seller.tiktok.com/br/blog/como-encontrar-os-produtos-mais-vendidos-no-tiktok-shop-brasil-um-guia-para-vendedores/10026318/?lang=pt-BR)
 - [Shopee — como gerar links de afiliado ou ID de produto](https://help.shopee.com.br/portal/10/article/128461-Como-gerar-seus-links-de-Afiliado-ou-ID-de-produto-para-compartilhar)
 - [Shopee — programa de afiliados](https://shopee.com.br/m/afiliados)
 - [Mercado Livre — Afiliados e Criadores](https://www.mercadolivre.com.br/l/afiliados-home)
