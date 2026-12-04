@@ -50,6 +50,7 @@ from suggestion_engine import (
     read_uploaded_report,
     template_csv,
 )
+from maintenance_agent import diagnose_catalog, repair_catalog_frame
 from whatsapp_webhook import (
     WhatsAppDraftWebhookError,
     send_whatsapp_draft_webhook,
@@ -92,9 +93,9 @@ def clean(df):
     defaults = {
         "id": "", "programa": "", "nome": "", "preco": "", "link": "", "imagem_url": "",
         "market_country": "", "ad_language": "",
-        "categoria": "", "chamada": "", "comissao": 0, "ativo": True,
+        "categoria": "", "chamada": "", "comissao": 0, "ativo": False,
         "aprovado_publicacao": False,
-        "status_publicacao": "pronto", "frequencia_dias": 3,
+        "status_publicacao": "revisar", "frequencia_dias": 3,
         "cliques": 0, "pedidos": 0, "comissao_estimada": 0,
         "ultima_publicacao": "", "proxima_publicacao": "",
         "ultima_tentativa": "", "telegram_status": "pendente", "telegram_message_id": "",
@@ -165,11 +166,11 @@ def load():
     url = f"https://api.github.com/repos/{OWNER}/{REPO}/contents/{DATA_PATH}?ref={BRANCH}"
     response = requests.get(url, headers=gh_headers(token), timeout=20)
     if response.status_code == 404:
-        return clean(pd.DataFrame(columns=COLS)), None, True
+        return pd.DataFrame(columns=COLS), None, True
     response.raise_for_status()
     payload = response.json()
     raw = base64.b64decode(payload["content"]).decode("utf-8-sig")
-    return clean(pd.read_csv(io.StringIO(raw))), payload["sha"], True
+    return pd.read_csv(io.StringIO(raw)), payload["sha"], True
 
 
 def save(df, sha):
@@ -188,7 +189,21 @@ def save(df, sha):
     return True, "Base salva."
 
 
-df, sha, cloud = load()
+load_error = ""
+try:
+    df, sha, cloud = load()
+    df, loaded_repairs = repair_catalog_frame(df)
+    df = clean(df)
+except Exception as exc:
+    # Keep the interface usable when GitHub is temporarily unavailable. Never
+    # print exception details because third-party errors can contain secrets.
+    load_error = type(exc).__name__
+    cached_frame = st.session_state.get("products_working_df")
+    df = clean(cached_frame if isinstance(cached_frame, pd.DataFrame) else pd.DataFrame(columns=COLS))
+    df, loaded_repairs = repair_catalog_frame(df)
+    df = clean(df)
+    sha = st.session_state.get("products_base_sha")
+    cloud = bool(secret("github_token"))
 
 # Keep edits/import drafts between Streamlit reruns, but reload if the GitHub
 # blob SHA changes so a scheduled publisher cannot be overwritten by a stale UI.
@@ -202,15 +217,28 @@ elif st.session_state["products_base_sha"] != sha:
     st.session_state["products_editor_version"] += 1
     st.session_state["products_remote_refresh"] = True
 
+# Auto-repair only the in-memory working copy. Saving to GitHub remains an
+# explicit user action in the Products tab.
+working_df, working_repairs = repair_catalog_frame(st.session_state["products_working_df"])
+if working_repairs:
+    st.session_state["products_working_df"] = working_df
+st.session_state["maintenance_auto_repairs"] = loaded_repairs + working_repairs
+st.session_state["maintenance_load_error"] = load_error
+
 st.title("👑 Axadinhos Vippe")
 st.caption("Produtos, aprovação manual, conteúdo copiável e Pins do Pinterest")
+if load_error:
+    st.warning(
+        f"Não foi possível atualizar o catálogo do GitHub ({load_error}). "
+        "Mantivemos o rascunho desta sessão quando disponível; nada foi salvo remotamente."
+    )
 if st.session_state.pop("products_remote_refresh", False):
     st.warning("A base mudou no GitHub. Recarregamos os dados mais recentes para evitar sobrescrever atualizações.")
 if not cloud:
     st.warning("A visualização está disponível, mas github_token precisa estar configurado para salvar produtos.")
 
-panel, suggestions_tab, products, markets_tab, ads, channels_tab = st.tabs([
-    "📊 Painel", "🔎 Sugestões", "📋 Produtos", "🌍 Mercados", "📢 Anúncios", "📣 Canais"
+panel, maintenance_tab, suggestions_tab, products, markets_tab, ads, channels_tab = st.tabs([
+    "📊 Painel", "🛠️ Agente", "🔎 Sugestões", "📋 Produtos", "🌍 Mercados", "📢 Anúncios", "📣 Canais"
 ])
 
 with panel:
@@ -516,6 +544,44 @@ with suggestions_tab:
             )
             st.markdown("**Comparação das plataformas na lista do mês**")
             st.bar_chart(comparison, horizontal=True, height=220, width="stretch")
+
+with maintenance_tab:
+    st.subheader("🛠️ Agente interno de manutenção")
+    st.caption(
+        "As verificações são executadas automaticamente durante a renderização do app. "
+        "As correções conhecidas atuam somente na cópia de trabalho desta sessão; salvar no GitHub continua manual."
+    )
+    st.info(
+        "O agente não altera código em produção, não expõe nem registra valores de Secrets, não troca links, "
+        "não ativa/aprova produtos e nunca publica ofertas. Defeitos não reconhecidos são sinalizados para revisão."
+    )
+    repairs = st.session_state.get("maintenance_auto_repairs", [])
+    if repairs:
+        st.success("Autocorreção segura aplicada nesta sessão:")
+        for repair in repairs:
+            st.write(f"- {repair}")
+    else:
+        st.success("Nenhuma inconsistência corrigível foi encontrada na cópia de trabalho.")
+
+    health_checks = diagnose_catalog(
+        st.session_state["products_working_df"],
+        github_token_present=bool(secret("github_token")),
+        github_load_error=st.session_state.get("maintenance_load_error", ""),
+    )
+    st.markdown("**Verificações automáticas**")
+    for check in health_checks:
+        message = f"**{check['name']}** — {check['detail']}"
+        if check["status"] == "error":
+            st.error(message)
+        elif check["status"] == "warning":
+            st.warning(message)
+        else:
+            st.success(message)
+    st.caption(
+        "A autocorreção cobre apenas colunas essenciais ausentes, IDs inválidos/duplicados e estados de publicação "
+        "sem recibo (marcados para revisão). Nomes ou links vazios exigem correção manual. "
+        "Não é possível garantir reparo automático de qualquer defeito ou alteração feita fora do app."
+    )
 
 with products:
     st.subheader("📋 Planilha de produtos")

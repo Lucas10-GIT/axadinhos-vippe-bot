@@ -44,6 +44,12 @@ O GitHub Actions processa no máximo uma oferta por execução. O cron a cada qu
 
 O painel reúne produtos, atividade registrada, comissão estimada e pendências. **Atenção agora** mostra dados incompletos, links sem rastreamento válido, produto inativo ou aguardando a aprovação única de publicação. Os status por canal indicam a entrega e não são aprovações adicionais. As visões rápidas do catálogo são somente leitura; os downloads CSV, Excel, TSV e JSON acompanham a plataforma selecionada e exibem somente a aprovação de publicação.
 
+### Agente interno de manutenção
+
+A aba **Agente** executa verificações determinísticas na renderização do app e aplica somente correções seguras conhecidas à cópia de trabalho desta sessão: inclui colunas essenciais ausentes com padrões conservadores, corrige IDs inválidos/duplicados e marca como `revisar` um estado `enviado` sem recibo para evitar reenvio. Uma falha temporária na leitura do GitHub mantém o rascunho da sessão quando disponível e informa que a atualização não foi carregada. O catálogo só é gravado no GitHub quando o usuário usa **Salvar produtos**.
+
+O agente não edita código em produção, não exibe valores de Secrets, não altera links, não ativa ou aprova produtos e não publica ofertas. Nomes/links ausentes e defeitos fora das regras conhecidas exigem revisão manual. Portanto, a ferramenta ajuda a recuperar problemas previstos, mas não pode prometer corrigir qualquer defeito automaticamente.
+
 ## Sugestões de produtos em alta
 
 A aba **Sugestões** é separada do catálogo operacional e mostra até 10 oportunidades do mês para TikTok Shop, Shopee e Amazon. Ela cruza um arquivo de sinais de tendência com um relatório mensal de afiliados opcional. Baixe os modelos vazios na própria página; não há produtos, métricas ou previsões de exemplo pré-carregados.
