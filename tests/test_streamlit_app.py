@@ -18,6 +18,8 @@ def test_app_renders_and_imports_supported_programs_as_inactive_manual_drafts():
         "📢 Anúncios",
         "📣 Canais",
     ]
+    assert any(button.label == "🔎 Buscar tendências atuais na web" for button in app.button)
+    assert any("tavily_api_key" in warning.value for warning in app.warning)
 
     app.text_area[0].set_value(
         "https://amzn.to/test123\n"

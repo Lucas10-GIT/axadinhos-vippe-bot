@@ -25,4 +25,4 @@ jobs:
       - name: Run unit tests
         run: python -m pytest -q
       - name: Check Python syntax
-        run: python -m compileall -q dashboard_metrics.py offer_copy.py product_importer.py publisher.py pinterest_publisher.py telegram_publisher.py social_copy.py spreadsheet_exports.py suggestion_engine.py maintenance_agent.py streamlit_app.py whatsapp_webhook.py tests
+        run: python -m compileall -q dashboard_metrics.py offer_copy.py product_importer.py publisher.py pinterest_publisher.py telegram_publisher.py social_copy.py spreadsheet_exports.py suggestion_engine.py maintenance_agent.py web_trend_search.py streamlit_app.py whatsapp_webhook.py tests

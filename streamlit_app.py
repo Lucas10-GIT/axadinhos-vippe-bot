@@ -51,6 +51,7 @@ from suggestion_engine import (
     template_csv,
 )
 from maintenance_agent import diagnose_catalog, repair_catalog_frame
+from web_trend_search import SUPPORTED_PLATFORMS, WebTrendSearchError, search_current_trends
 from whatsapp_webhook import (
     WhatsAppDraftWebhookError,
     send_whatsapp_draft_webhook,
@@ -366,6 +367,104 @@ with suggestions_tab:
         "consulte o [guia oficial de Oportunidades de Produtos](https://seller.tiktok.com/br/blog/como-encontrar-os-produtos-mais-vendidos-no-tiktok-shop-brasil-um-guia-para-vendedores/10026318/?lang=pt-BR). "
         "Não extraia dados do SoldTrack por robôs nem em massa; confira os [termos do serviço](https://soldtrack.io/termos)."
     )
+
+    st.markdown("### 🌐 Buscar tendências atuais na web")
+    st.caption(
+        "Pesquisa manual pela Tavily Search API em páginas públicas recentes. O texto da busca é enviado à Tavily; "
+        "não inclua dados pessoais nem segredos. A busca não acessa contas privadas nem extrai páginas de marketplace."
+    )
+    tavily_key = str(secret("tavily_api_key") or "").strip()
+    if not tavily_key:
+        st.warning(
+            "Para habilitar a busca web, configure `tavily_api_key` nos Secrets do Streamlit Cloud. "
+            "A chave não deve ser colada nesta página nem no repositório."
+        )
+        st.markdown(
+            "Crie uma chave no [painel Tavily](https://app.tavily.com/home) e consulte os "
+            "[créditos e planos](https://tavily.com/pricing)."
+        )
+
+    web_platforms = st.multiselect(
+        "Marketplaces para pesquisar",
+        options=list(SUPPORTED_PLATFORMS),
+        default=list(SUPPORTED_PLATFORMS),
+        key="web_trend_platforms",
+    )
+    web_period_options = {
+        "Últimas 24 horas": "day",
+        "Última semana": "week",
+        "Último mês": "month",
+    }
+    web_period_label = st.radio(
+        "Recência das páginas",
+        options=list(web_period_options),
+        index=1,
+        horizontal=True,
+        key="web_trend_period",
+    )
+    web_keywords = st.text_input(
+        "Categoria ou palavras para refinar (opcional)",
+        max_chars=160,
+        key="web_trend_keywords",
+        placeholder="Ex.: organização para casa, beleza, acessórios para celular",
+    )
+    search_clicked = st.button(
+        "🔎 Buscar tendências atuais na web",
+        type="primary",
+        disabled=not tavily_key or not web_platforms,
+        key="run_web_trend_search",
+    )
+    if search_clicked:
+        found_results = []
+        search_errors = []
+        with st.spinner("Pesquisando páginas recentes e reunindo as fontes…"):
+            for platform in web_platforms:
+                try:
+                    found_results.extend(search_current_trends(
+                        tavily_key,
+                        [platform],
+                        time_range=web_period_options[web_period_label],
+                        keywords=web_keywords,
+                    ))
+                except WebTrendSearchError as exc:
+                    search_errors.append(str(exc))
+        st.session_state["web_trend_search_results"] = found_results
+        st.session_state["web_trend_search_errors"] = search_errors
+
+    for search_error in st.session_state.get("web_trend_search_errors", []):
+        st.warning(search_error)
+
+    st.caption(
+        "Cada marketplace selecionado gera uma consulta. A busca retorna páginas e resumos com fonte, não dados de vendas "
+        "confirmados nem uma classificação oficial de produtos. Confira a data e abra as fontes antes de usar uma tendência. "
+        "Esses resultados ficam nesta sessão e não são adicionados à lista comparativa ou ao catálogo."
+    )
+    for web_result in st.session_state.get("web_trend_search_results", []):
+        with st.expander(f"{web_result['platform']} — fontes encontradas", expanded=True):
+            st.caption(f"Consulta enviada: {web_result['query']}")
+            if web_result["answer"]:
+                st.markdown("**Resumo gerado pela busca (verifique nas fontes):**")
+                st.text(web_result["answer"])
+            source_rows = [
+                {
+                    "Página": source["title"],
+                    "Publicação/atualização estimada": source["published_date"] or "Data não identificada",
+                    "Trecho": source["snippet"],
+                    "Abrir fonte": source["url"],
+                }
+                for source in web_result["sources"]
+            ]
+            if source_rows:
+                st.dataframe(
+                    pd.DataFrame(source_rows),
+                    width="stretch",
+                    hide_index=True,
+                    column_config={
+                        "Abrir fonte": st.column_config.LinkColumn("Abrir fonte"),
+                    },
+                )
+            else:
+                st.info("A pesquisa não retornou páginas públicas utilizáveis para este marketplace.")
 
     template_col_a, template_col_b = st.columns(2)
     template_col_a.download_button(

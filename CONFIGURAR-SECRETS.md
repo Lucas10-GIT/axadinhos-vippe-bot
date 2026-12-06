@@ -8,6 +8,16 @@ Amazon Associados e eBay Partner Network não exigem Secrets para importar links
 
 No Streamlit Cloud, abra **Manage app → Settings → Secrets**, adicione as entradas necessárias, salve e recarregue o app. A interface mostra apenas se a credencial está presente, nunca seu valor.
 
+### Busca de tendências na web
+
+Para habilitar a busca manual na aba **Sugestões**, crie uma chave no [painel oficial da Tavily](https://app.tavily.com/home) e adicione:
+
+```toml
+tavily_api_key = "SUA_CHAVE_TAVILY"
+```
+
+A chave é usada somente no clique em **Buscar tendências atuais na web** e nunca deve ser colocada na interface, no código, no CSV ou no GitHub. Cada marketplace selecionado gera uma consulta, sujeita aos limites/créditos e preços vigentes da Tavily. A busca retorna links e resumos de páginas web; não substitui relatórios oficiais de vendas nem conecta sua conta do marketplace. Consulte a [documentação da Search API](https://docs.tavily.com/documentation/api-reference/endpoint/search) e os [planos atuais](https://tavily.com/pricing).
+
 ### GitHub
 
 ```toml
