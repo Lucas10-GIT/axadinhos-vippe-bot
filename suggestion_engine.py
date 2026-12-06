@@ -53,10 +53,42 @@ PERFORMANCE_REQUIRED_COLUMNS = (
     "comissao_brl",
 )
 MIN_CLICKS_FOR_RANKING = 10
+RANK_SORT_COLUMNS = {
+    "combined": "indice_oportunidade",
+    "trend": "indice_tendencia",
+    "affiliate": "indice_afiliado",
+}
 
 
 class SuggestionDataError(ValueError):
     """Raised when an uploaded report does not match the documented template."""
+
+
+def sort_ranked_opportunities(
+    opportunities: pd.DataFrame,
+    *,
+    mode: str = "combined",
+    limit: int = 10,
+) -> pd.DataFrame:
+    """Sort scored candidates by a chosen signal, keeping stable tie-breakers."""
+    if mode not in RANK_SORT_COLUMNS:
+        raise SuggestionDataError("Modo de ordenação de sugestões inválido.")
+    if opportunities.empty:
+        return opportunities.copy().reset_index(drop=True)
+    score_column = RANK_SORT_COLUMNS[mode]
+    required = {score_column, "indice_tendencia", "plataforma", "produto"}
+    if not required.issubset(opportunities.columns):
+        raise SuggestionDataError("A tabela não contém as colunas necessárias para ordenar sugestões.")
+    return (
+        opportunities.sort_values(
+            [score_column, "indice_tendencia", "plataforma", "produto"],
+            ascending=[False, False, True, True],
+            na_position="last",
+            kind="stable",
+        )
+        .head(max(0, int(limit)))
+        .reset_index(drop=True)
+    )
 
 
 def _plain(value: Any) -> str:
@@ -363,12 +395,4 @@ def rank_opportunities(
     for column in display_columns:
         if column not in table:
             table[column] = float("nan") if column in {"preco_brl", "crescimento_pct", "ofertas_concorrentes"} else ""
-    return (
-        table.sort_values(
-            ["indice_oportunidade", "indice_tendencia", "plataforma", "produto"],
-            ascending=False,
-            kind="stable",
-        )
-        .head(max(0, int(limit)))[display_columns]
-        .reset_index(drop=True)
-    )
+    return sort_ranked_opportunities(table[display_columns], limit=limit)

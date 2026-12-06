@@ -9,6 +9,7 @@ from suggestion_engine import (
     normalize_trend_report,
     rank_opportunities,
     read_uploaded_report,
+    sort_ranked_opportunities,
     template_csv,
 )
 
@@ -186,6 +187,25 @@ def test_own_monthly_results_can_change_the_opportunity_order():
     assert ranked.loc[ranked["produto"].eq("Converte melhor"), "indice_oportunidade"].iloc[0] > ranked.loc[
         ranked["produto"].eq("Tendência maior"), "indice_oportunidade"
     ].iloc[0]
+
+
+def test_ranked_opportunities_can_prioritize_trend_or_own_affiliate_results():
+    trends, _ = normalize_trend_report(trend_rows())
+    performance_raw = pd.DataFrame([
+        {"mes": "2026-12", "plataforma": "TikTok Shop", "produto": "Organizador Acrílico", "cliques": 20, "pedidos": 0, "comissao_brl": 0},
+        {"mes": "2026-12", "plataforma": "TikTok Shop", "produto": "Garrafa Térmica", "cliques": 20, "pedidos": 10, "comissao_brl": 50},
+    ])
+    performance, _ = normalize_performance_report(performance_raw)
+    all_ranked = rank_opportunities(trends, performance, month="2026-12", limit=10)
+
+    by_trend = sort_ranked_opportunities(all_ranked, mode="trend", limit=10)
+    by_affiliate = sort_ranked_opportunities(all_ranked, mode="affiliate", limit=10)
+
+    assert by_trend.iloc[0]["produto"] == "Organizador Acrílico"
+    assert by_affiliate.iloc[0]["produto"] == "Garrafa Térmica"
+    assert len(sort_ranked_opportunities(all_ranked, mode="combined", limit=1)) == 1
+    with pytest.raises(SuggestionDataError, match="ordenação"):
+        sort_ranked_opportunities(all_ranked, mode="unknown")
 
 
 def test_lower_competition_is_a_positive_trend_signal_and_limit_is_ten():

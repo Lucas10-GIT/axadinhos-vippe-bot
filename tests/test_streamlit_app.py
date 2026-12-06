@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 
@@ -19,6 +20,7 @@ def test_app_renders_and_imports_supported_programs_as_inactive_manual_drafts():
         "📣 Canais",
     ]
     assert any(button.label == "🔎 Buscar tendências atuais na web" for button in app.button)
+    assert any(button.label == "Limpar busca" for button in app.button)
     assert any("tavily_api_key" in warning.value for warning in app.warning)
 
     app.text_area[0].set_value(
@@ -54,3 +56,70 @@ def test_app_renders_and_imports_supported_programs_as_inactive_manual_drafts():
     app.run()
     assert app.data_editor[0].value["programa"].tolist() == ["Amazon Associados"]
     assert len(app.session_state["products_working_df"]) == 4
+
+
+def test_suggestions_render_web_source_cards_from_session_without_live_search():
+    app = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
+    app.session_state["web_trend_search_results"] = [{
+        "platform": "Amazon",
+        "query": "consulta simulada",
+        "answer": "Resumo de teste.",
+        "sources": [{
+            "title": "Página de tendência",
+            "url": "https://example.com/trends",
+            "snippet": "Trecho ilustrativo para validar a interface.",
+            "published_date": "2026-12-05",
+        }],
+        "searched_at": "2026-12-06T13:00:00+00:00",
+    }]
+    app.session_state["web_trend_search_errors"] = []
+    app.session_state["web_trend_search_meta"] = {
+        "platforms": ["Amazon"],
+        "period": "Última semana",
+        "keywords": "teste",
+        "searched_at": "2026-12-06T13:00:00+00:00",
+    }
+
+    app.run()
+
+    assert not app.exception
+    assert any(link.label == "Abrir fonte" for link in app.get("link_button"))
+    assert any(button.label == "Limpar busca" for button in app.button)
+
+
+def test_marketplace_filter_applies_before_selecting_monthly_top_ten():
+    rows = [
+        {
+            "mes": "2026-12",
+            "plataforma": "TikTok Shop",
+            "produto": f"Item {index:02d}",
+            "vendas_30d": index,
+        }
+        for index in range(20)
+    ]
+    rows.append({
+        "mes": "2026-12",
+        "plataforma": "Amazon",
+        "produto": "Produto alvo",
+        "vendas_30d": 0,
+    })
+    app = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
+    app.file_uploader[0].upload(
+        "trends.csv",
+        pd.DataFrame(rows).to_csv(index=False).encode("utf-8"),
+        "text/csv",
+    )
+    app.run()
+
+    marketplace = next(widget for widget in app.selectbox if widget.label == "Marketplace")
+    assert "Amazon" in marketplace.options
+    marketplace.select("Amazon")
+    app.run()
+
+    ranked_table = next(
+        widget.value
+        for widget in app.dataframe
+        if "Índice comparativo" in widget.value.columns
+    )
+    assert not app.exception
+    assert ranked_table["Produto"].tolist() == ["Produto alvo"]

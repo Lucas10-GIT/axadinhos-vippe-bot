@@ -48,6 +48,7 @@ from suggestion_engine import (
     normalize_trend_report,
     rank_opportunities,
     read_uploaded_report,
+    sort_ranked_opportunities,
     template_csv,
 )
 from maintenance_agent import diagnose_catalog, repair_catalog_frame
@@ -408,12 +409,37 @@ with suggestions_tab:
         key="web_trend_keywords",
         placeholder="Ex.: organização para casa, beleza, acessórios para celular",
     )
-    search_clicked = st.button(
+    st.caption(
+        "Cada marketplace selecionado dispara uma consulta à Tavily (até 3 por clique), sujeita aos limites do seu plano. "
+        "Nenhuma consulta é feita automaticamente."
+    )
+    search_col, clear_col = st.columns([3, 1])
+    search_clicked = search_col.button(
         "🔎 Buscar tendências atuais na web",
         type="primary",
         disabled=not tavily_key or not web_platforms,
         key="run_web_trend_search",
     )
+    has_saved_search = bool(
+        st.session_state.get("web_trend_search_results")
+        or st.session_state.get("web_trend_search_errors")
+        or st.session_state.get("web_trend_search_meta")
+    )
+    clear_clicked = clear_col.button(
+        "Limpar busca",
+        disabled=not has_saved_search,
+        key="clear_web_trend_search",
+        help="Remove da sessão os resultados e a consulta anterior.",
+    )
+    if clear_clicked:
+        for state_key in (
+            "web_trend_search_results",
+            "web_trend_search_errors",
+            "web_trend_search_meta",
+        ):
+            st.session_state.pop(state_key, None)
+        st.rerun()
+
     if search_clicked:
         found_results = []
         search_errors = []
@@ -430,39 +456,52 @@ with suggestions_tab:
                     search_errors.append(str(exc))
         st.session_state["web_trend_search_results"] = found_results
         st.session_state["web_trend_search_errors"] = search_errors
+        st.session_state["web_trend_search_meta"] = {
+            "platforms": list(web_platforms),
+            "period": web_period_label,
+            "keywords": " ".join(str(web_keywords or "").split()),
+            "searched_at": datetime.now(timezone.utc).isoformat(),
+        }
 
     for search_error in st.session_state.get("web_trend_search_errors", []):
         st.warning(search_error)
 
     st.caption(
-        "Cada marketplace selecionado gera uma consulta. A busca retorna páginas e resumos com fonte, não dados de vendas "
-        "confirmados nem uma classificação oficial de produtos. Confira a data e abra as fontes antes de usar uma tendência. "
-        "Esses resultados ficam nesta sessão e não são adicionados à lista comparativa ou ao catálogo."
+        "A busca retorna páginas e resumos com fonte, não dados de vendas confirmados nem uma classificação oficial de produtos. "
+        "Confira a data e abra as fontes antes de usar uma tendência. Os resultados ficam nesta sessão e não são adicionados "
+        "à lista comparativa ou ao catálogo."
     )
-    for web_result in st.session_state.get("web_trend_search_results", []):
-        with st.expander(f"{web_result['platform']} — fontes encontradas", expanded=True):
+    web_results = st.session_state.get("web_trend_search_results", [])
+    web_meta = st.session_state.get("web_trend_search_meta")
+    if web_meta:
+        searched_at = datetime.fromisoformat(web_meta["searched_at"]).astimezone(timezone.utc)
+        source_count = sum(len(item.get("sources", [])) for item in web_results)
+        st.caption(
+            f"Última busca: {searched_at.strftime('%d/%m/%Y %H:%M UTC')} · "
+            f"{', '.join(web_meta['platforms'])} · {web_meta['period']} · {source_count} fonte(s)"
+            + (f" · Filtro: {web_meta['keywords']}" if web_meta["keywords"] else "")
+        )
+        summary_a, summary_b = st.columns(2)
+        summary_a.metric("Marketplaces consultados", len(web_meta["platforms"]))
+        summary_b.metric("Fontes públicas encontradas", source_count)
+
+    for web_result in web_results:
+        with st.expander(f"{web_result['platform']} — {len(web_result['sources'])} fonte(s)", expanded=True):
             st.caption(f"Consulta enviada: {web_result['query']}")
             if web_result["answer"]:
-                st.markdown("**Resumo gerado pela busca (verifique nas fontes):**")
+                st.markdown("**Resumo gerado pela busca (confira nas fontes):**")
                 st.text(web_result["answer"])
-            source_rows = [
-                {
-                    "Página": source["title"],
-                    "Publicação/atualização estimada": source["published_date"] or "Data não identificada",
-                    "Trecho": source["snippet"],
-                    "Abrir fonte": source["url"],
-                }
-                for source in web_result["sources"]
-            ]
-            if source_rows:
-                st.dataframe(
-                    pd.DataFrame(source_rows),
-                    width="stretch",
-                    hide_index=True,
-                    column_config={
-                        "Abrir fonte": st.column_config.LinkColumn("Abrir fonte"),
-                    },
-                )
+            if web_result["sources"]:
+                for source in web_result["sources"]:
+                    with st.container(border=True):
+                        source_col, link_col = st.columns([5, 1])
+                        source_col.text(source["title"])
+                        source_col.caption(
+                            "Publicação/atualização estimada: "
+                            + (source["published_date"] or "data não identificada")
+                        )
+                        source_col.text(source["snippet"])
+                        link_col.link_button("Abrir fonte", source["url"])
             else:
                 st.info("A pesquisa não retornou páginas públicas utilizáveis para este marketplace.")
 
@@ -495,6 +534,10 @@ with suggestions_tab:
         st.markdown(
             "**Índice:** dentro de cada plataforma, tendência considera vendas (60%), crescimento (25%) e menor concorrência (15%), "
             "renormalizando pesos quando algum sinal opcional falta. O índice dos seus dados considera conversão (70%) e comissão por clique (30%)."
+        )
+        st.markdown(
+            "**Filtros e prioridade:** escolha o marketplace, busque parte do nome do produto ou da categoria e ordene o top 10 "
+            "pela oportunidade combinada, pela tendência ou pelos seus resultados (opção disponível quando há correspondências com 10+ cliques)."
         )
 
     upload_trend_col, upload_performance_col = st.columns(2)
@@ -546,103 +589,151 @@ with suggestions_tab:
             available_months,
             key="suggestion_month_filter",
         )
-        ranked_opportunities = rank_opportunities(
-            trend_table,
-            performance=affiliate_table,
-            month=selected_suggestion_month,
-            limit=10,
-        )
-        available_platforms = set(ranked_opportunities["plataforma"])
+        month_trends = trend_table.loc[
+            trend_table["mes"].eq(selected_suggestion_month)
+        ].copy()
+        available_platforms = sorted(month_trends["plataforma"].dropna().unique())
         platform_options = [
             "Todas",
-            *[platform for platform in ("TikTok Shop", "Shopee", "Amazon") if platform in available_platforms],
+            *available_platforms,
         ]
-        platform_filter = st.selectbox(
-            "Comparar plataformas",
+        filter_col, search_filter_col = st.columns(2)
+        platform_filter = filter_col.selectbox(
+            "Marketplace",
             platform_options,
             key="suggestion_platform_filter",
         )
-        shown_opportunities = ranked_opportunities.copy()
+        product_filter = search_filter_col.text_input(
+            "Filtrar produto ou categoria",
+            key="suggestion_product_filter",
+            placeholder="Ex.: organizador, beleza",
+            max_chars=100,
+        ).strip().casefold()
+        filtered_trends = month_trends.copy()
         if platform_filter != "Todas":
-            shown_opportunities = shown_opportunities.loc[
-                shown_opportunities["plataforma"].eq(platform_filter)
+            filtered_trends = filtered_trends.loc[
+                filtered_trends["plataforma"].eq(platform_filter)
             ].copy()
-
-        trend_count = len(ranked_opportunities)
-        matched_count = int(ranked_opportunities["dados_afiliado_mes"].sum()) if trend_count else 0
-        reliable_count = int(ranked_opportunities["cliques"].ge(10).sum()) if trend_count else 0
-        metric_a, metric_b, metric_c = st.columns(3)
-        metric_a.metric("Sugestões no mês", trend_count)
-        metric_b.metric("Com relatório próprio correspondente", matched_count)
-        metric_c.metric("Com 10+ cliques próprios", reliable_count)
-
-        if affiliate_table is None:
-            st.warning(
-                "Sem relatório mensal de afiliados: a lista será ordenada apenas pelos sinais de tendência; conversão própria não será presumida."
+        if product_filter:
+            product_match = filtered_trends["produto"].astype(str).str.casefold().str.contains(
+                product_filter, regex=False, na=False
             )
-        elif matched_count == 0:
-            st.warning(
-                "Nenhum nome/plataforma/mês da lista encontrou correspondência exata no relatório. Confira a grafia dos produtos e o mês carregado."
+            category_match = filtered_trends["categoria"].astype(str).str.casefold().str.contains(
+                product_filter, regex=False, na=False
             )
-        elif reliable_count == 0:
-            st.info("Há linhas correspondentes, mas nenhuma tem 10 cliques no mês; o ranking prioriza tendências e mostra seus números sem tratá-los como prova de conversão.")
+            filtered_trends = filtered_trends.loc[product_match | category_match].copy()
 
-        display_names = {
-            "plataforma": "Plataforma",
-            "produto": "Produto",
-            "categoria": "Categoria",
-            "preco_brl": "Preço (R$)",
-            "vendas_30d": "Vendas sinalizadas (30d)",
-            "crescimento_pct": "Crescimento (%)",
-            "ofertas_concorrentes": "Ofertas concorrentes",
-            "cliques": "Cliques do mês",
-            "pedidos": "Pedidos do mês",
-            "conversao_pct": "Conversão (%)",
-            "comissao_brl": "Comissão (R$)",
-            "comissao_por_clique": "Comissão/clique (R$)",
-            "indice_tendencia": "Índice de tendência",
-            "indice_afiliado": "Índice dos seus dados",
-            "indice_oportunidade": "Índice comparativo",
-            "dados_afiliado_mes": "Relatório correspondente",
-            "confianca": "Cobertura dos dados",
-            "fonte": "Fonte",
-            "url_fonte": "Link da fonte",
-        }
-        show_columns = [
-            "plataforma", "produto", "categoria", "preco_brl", "vendas_30d",
-            "crescimento_pct", "ofertas_concorrentes", "cliques", "pedidos",
-            "conversao_pct", "comissao_brl", "comissao_por_clique",
-            "indice_tendencia", "indice_afiliado", "indice_oportunidade",
-            "dados_afiliado_mes", "confianca", "fonte", "url_fonte",
-        ]
-        st.dataframe(
-            shown_opportunities[show_columns].rename(columns=display_names),
-            width="stretch",
-            hide_index=True,
-            column_config={
-                "Link da fonte": st.column_config.LinkColumn("Link da fonte"),
-                "Conversão (%)": st.column_config.NumberColumn(format="%.2f"),
-                "Comissão (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
-                "Comissão/clique (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
-                "Índice de tendência": st.column_config.NumberColumn(format="%.1f / 100"),
-                "Índice dos seus dados": st.column_config.NumberColumn(format="%.1f / 100"),
-                "Índice comparativo": st.column_config.NumberColumn(format="%.1f / 100"),
-            },
-        )
-        st.caption(
-            "O índice compara posições relativas dentro de cada plataforma; volumes brutos de fontes diferentes não são comparados diretamente e não é previsão de vendas. "
-            "Quando há pelo menos 10 cliques correspondentes, combina tendência (70%) e seus resultados (30%); "
-            "com menos dados, a tendência define a ordem. O nome do produto, plataforma e mês precisam corresponder."
-        )
-        if not shown_opportunities.empty:
-            comparison = (
-                ranked_opportunities.groupby("plataforma", as_index=False)["indice_oportunidade"]
-                .mean()
-                .sort_values("indice_oportunidade", ascending=False)
-                .set_index("plataforma")
+        if filtered_trends.empty:
+            st.info("Nenhum produto corresponde aos filtros deste mês. Ajuste o marketplace ou o texto de busca.")
+        else:
+            all_opportunities = rank_opportunities(
+                filtered_trends,
+                performance=affiliate_table,
+                month=selected_suggestion_month,
+                limit=len(filtered_trends),
             )
-            st.markdown("**Comparação das plataformas na lista do mês**")
-            st.bar_chart(comparison, horizontal=True, height=220, width="stretch")
+            sort_options = {
+                "Melhor oportunidade combinada": "indice_oportunidade",
+                "Maior sinal de tendência": "indice_tendencia",
+            }
+            if all_opportunities["indice_afiliado"].notna().any():
+                sort_options["Melhores resultados próprios (10+ cliques)"] = "indice_afiliado"
+            sort_modes = {
+                "indice_oportunidade": "combined",
+                "indice_tendencia": "trend",
+                "indice_afiliado": "affiliate",
+            }
+            sort_label = st.selectbox(
+                "Priorizar no top 10",
+                list(sort_options),
+                key="suggestion_sort_mode",
+                help="Os índices são relativos dentro de cada marketplace e não preveem vendas futuras.",
+            )
+            ranked_opportunities = sort_ranked_opportunities(
+                all_opportunities,
+                mode=sort_modes[sort_options[sort_label]],
+                limit=10,
+            )
+            shown_opportunities = ranked_opportunities
+            matched_count = int(all_opportunities["dados_afiliado_mes"].sum())
+            reliable_count = int(all_opportunities["cliques"].ge(10).sum())
+            metric_a, metric_b, metric_c = st.columns(3)
+            metric_a.metric("Exibidos (máx. 10)", len(ranked_opportunities))
+            metric_b.metric("Com relatório próprio", matched_count)
+            metric_c.metric("Com 10+ cliques", reliable_count)
+            st.caption(
+                f"{len(all_opportunities)} produto(s) após os filtros. Os indicadores de cobertura consideram todos os candidatos filtrados."
+            )
+
+            if affiliate_table is None:
+                st.warning(
+                    "Sem relatório mensal de afiliados: o ranking usa somente os sinais de tendência, sem presumir conversão própria."
+                )
+            elif not all_opportunities["dados_afiliado_mes"].any():
+                st.warning(
+                    "Nenhum produto filtrado encontrou correspondência exata no relatório para plataforma, mês e nome normalizado."
+                )
+            elif not all_opportunities["indice_afiliado"].notna().any():
+                st.info(
+                    "Há correspondências no relatório, mas nenhuma tem 10 cliques no mês; a tendência continua definindo a ordem."
+                )
+
+            display_names = {
+                "plataforma": "Plataforma",
+                "produto": "Produto",
+                "categoria": "Categoria",
+                "preco_brl": "Preço (R$)",
+                "vendas_30d": "Vendas sinalizadas (30d)",
+                "crescimento_pct": "Crescimento (%)",
+                "ofertas_concorrentes": "Ofertas concorrentes",
+                "cliques": "Cliques do mês",
+                "pedidos": "Pedidos do mês",
+                "conversao_pct": "Conversão (%)",
+                "comissao_brl": "Comissão (R$)",
+                "comissao_por_clique": "Comissão/clique (R$)",
+                "indice_tendencia": "Índice de tendência",
+                "indice_afiliado": "Índice dos seus dados",
+                "indice_oportunidade": "Índice comparativo",
+                "dados_afiliado_mes": "Relatório correspondente",
+                "confianca": "Cobertura dos dados",
+                "fonte": "Fonte",
+                "url_fonte": "Link da fonte",
+            }
+            show_columns = [
+                "plataforma", "produto", "categoria", "preco_brl", "vendas_30d",
+                "crescimento_pct", "ofertas_concorrentes", "cliques", "pedidos",
+                "conversao_pct", "comissao_brl", "comissao_por_clique",
+                "indice_tendencia", "indice_afiliado", "indice_oportunidade",
+                "dados_afiliado_mes", "confianca", "fonte", "url_fonte",
+            ]
+            st.dataframe(
+                shown_opportunities[show_columns].rename(columns=display_names),
+                width="stretch",
+                hide_index=True,
+                column_config={
+                    "Link da fonte": st.column_config.LinkColumn("Link da fonte"),
+                    "Conversão (%)": st.column_config.NumberColumn(format="%.2f"),
+                    "Comissão (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
+                    "Comissão/clique (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
+                    "Índice de tendência": st.column_config.NumberColumn(format="%.1f / 100"),
+                    "Índice dos seus dados": st.column_config.NumberColumn(format="%.1f / 100"),
+                    "Índice comparativo": st.column_config.NumberColumn(format="%.1f / 100"),
+                },
+            )
+            st.caption(
+                "O ranking combina percentis de vendas, crescimento e concorrência com seus dados próprios quando há ao menos 10 cliques. "
+                "Os valores brutos de marketplaces diferentes não são comparados diretamente; índices não são previsões de vendas. "
+                "O cruzamento exige produto, plataforma e mês correspondentes."
+            )
+            if platform_filter == "Todas" and all_opportunities["plataforma"].nunique() > 1:
+                comparison = (
+                    all_opportunities.groupby("plataforma", as_index=False)["indice_oportunidade"]
+                    .mean()
+                    .sort_values("indice_oportunidade", ascending=False)
+                    .set_index("plataforma")
+                )
+                st.markdown("**Comparação dos índices médios por marketplace (após filtros)**")
+                st.bar_chart(comparison, horizontal=True, height=220, width="stretch")
 
 with maintenance_tab:
     st.subheader("🛠️ Agente interno de manutenção")
