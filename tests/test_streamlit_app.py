@@ -79,6 +79,11 @@ def test_suggestions_render_only_distinct_web_product_names_without_live_search(
             "url": "https://example.com/trends-3",
             "snippet": "Outro trecho que não deve aparecer.",
             "published_date": "2026-12-03",
+        }, {
+            "title": "Organização para Casa",
+            "url": "https://example.com/trends-4",
+            "snippet": "Resumo adicional que não deve aparecer.",
+            "published_date": "2026-12-02",
         }],
         "searched_at": "2026-12-06T13:00:00+00:00",
     }]
@@ -101,6 +106,20 @@ def test_suggestions_render_only_distinct_web_product_names_without_live_search(
     assert "2026-12-05" not in rendered_text
     assert not app.get("link_button")
     assert any(button.label == "Limpar busca" for button in app.button)
+
+    product_filter = next(
+        widget for widget in app.text_input
+        if widget.label == "Filtrar nomes de produtos encontrados"
+    )
+    product_filter.set_value("organizacao")
+    app.run()
+
+    assert not app.exception
+    filtered_text = "\n".join(str(item.value) for item in app.get("text"))
+    assert "Organização para Casa" in filtered_text
+    assert "Escova Secadora 3 em 1" not in filtered_text
+    assert "Liquidificador Turbo" not in filtered_text
+    assert "Resumo adicional" not in filtered_text
 
 
 def test_marketplace_filter_applies_before_selecting_monthly_top_ten():

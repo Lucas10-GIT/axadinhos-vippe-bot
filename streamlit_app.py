@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import io
+import unicodedata
 from datetime import datetime, timezone
 
 import pandas as pd
@@ -88,6 +89,11 @@ def secret(name, default=""):
         return st.secrets.get(name, default)
     except Exception:
         return default
+
+
+def normalize_product_filter(value):
+    normalized = unicodedata.normalize("NFKD", str(value or "").casefold())
+    return "".join(character for character in normalized if not unicodedata.combining(character))
 
 
 def clean(df):
@@ -436,6 +442,7 @@ with suggestions_tab:
             "web_trend_search_results",
             "web_trend_search_errors",
             "web_trend_search_meta",
+            "web_trend_product_filter",
         ):
             st.session_state.pop(state_key, None)
         st.rerun()
@@ -479,9 +486,25 @@ with suggestions_tab:
                 seen_product_names.add(name_key)
                 product_names.append(product_name)
 
-    for product_name in product_names:
-        st.text(product_name)
-    if web_results and not product_names:
+    if product_names:
+        product_filter = st.text_input(
+            "Filtrar nomes de produtos encontrados",
+            max_chars=100,
+            key="web_trend_product_filter",
+            placeholder="Ex.: escova, organizador, beleza",
+        )
+        normalized_filter = normalize_product_filter(product_filter)
+        filtered_product_names = [
+            product_name
+            for product_name in product_names
+            if normalized_filter in normalize_product_filter(product_name)
+        ]
+        st.caption("Filtro aplicado aos nomes já carregados; não faz novas consultas.")
+        for product_name in filtered_product_names:
+            st.text(product_name)
+        if not filtered_product_names:
+            st.info("Nenhum produto corresponde ao filtro informado.")
+    elif web_results:
         st.caption("Nenhum nome de produto encontrado.")
 
     template_col_a, template_col_b = st.columns(2)
