@@ -58,17 +58,27 @@ def test_app_renders_and_imports_supported_programs_as_inactive_manual_drafts():
     assert len(app.session_state["products_working_df"]) == 4
 
 
-def test_suggestions_render_web_source_cards_from_session_without_live_search():
+def test_suggestions_render_only_distinct_web_product_names_without_live_search():
     app = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
     app.session_state["web_trend_search_results"] = [{
         "platform": "Amazon",
         "query": "consulta simulada",
-        "answer": "Resumo de teste.",
+        "answer": "Resumo de teste que não deve aparecer.",
         "sources": [{
-            "title": "Página de tendência",
+            "title": "Escova Secadora 3 em 1",
             "url": "https://example.com/trends",
-            "snippet": "Trecho ilustrativo para validar a interface.",
+            "snippet": "Trecho que não deve aparecer.",
             "published_date": "2026-12-05",
+        }, {
+            "title": "  escova secadora 3 em 1  ",
+            "url": "https://example.com/trends-2",
+            "snippet": "Trecho duplicado.",
+            "published_date": "2026-12-04",
+        }, {
+            "title": "Liquidificador Turbo",
+            "url": "https://example.com/trends-3",
+            "snippet": "Outro trecho que não deve aparecer.",
+            "published_date": "2026-12-03",
         }],
         "searched_at": "2026-12-06T13:00:00+00:00",
     }]
@@ -83,7 +93,13 @@ def test_suggestions_render_web_source_cards_from_session_without_live_search():
     app.run()
 
     assert not app.exception
-    assert any(link.label == "Abrir fonte" for link in app.get("link_button"))
+    rendered_text = "\n".join(str(item.value) for item in app.get("text"))
+    assert rendered_text.count("Escova Secadora 3 em 1") == 1
+    assert "Liquidificador Turbo" in rendered_text
+    assert "Resumo de teste" not in rendered_text
+    assert "Trecho que não deve aparecer" not in rendered_text
+    assert "2026-12-05" not in rendered_text
+    assert not app.get("link_button")
     assert any(button.label == "Limpar busca" for button in app.button)
 
 

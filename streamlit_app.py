@@ -466,44 +466,23 @@ with suggestions_tab:
     for search_error in st.session_state.get("web_trend_search_errors", []):
         st.warning(search_error)
 
-    st.caption(
-        "A busca retorna páginas e resumos com fonte, não dados de vendas confirmados nem uma classificação oficial de produtos. "
-        "Confira a data e abra as fontes antes de usar uma tendência. Os resultados ficam nesta sessão e não são adicionados "
-        "à lista comparativa ou ao catálogo."
-    )
     web_results = st.session_state.get("web_trend_search_results", [])
-    web_meta = st.session_state.get("web_trend_search_meta")
-    if web_meta:
-        searched_at = datetime.fromisoformat(web_meta["searched_at"]).astimezone(timezone.utc)
-        source_count = sum(len(item.get("sources", [])) for item in web_results)
-        st.caption(
-            f"Última busca: {searched_at.strftime('%d/%m/%Y %H:%M UTC')} · "
-            f"{', '.join(web_meta['platforms'])} · {web_meta['period']} · {source_count} fonte(s)"
-            + (f" · Filtro: {web_meta['keywords']}" if web_meta["keywords"] else "")
-        )
-        summary_a, summary_b = st.columns(2)
-        summary_a.metric("Marketplaces consultados", len(web_meta["platforms"]))
-        summary_b.metric("Fontes públicas encontradas", source_count)
-
+    seen_product_names = set()
+    product_names = []
     for web_result in web_results:
-        with st.expander(f"{web_result['platform']} — {len(web_result['sources'])} fonte(s)", expanded=True):
-            st.caption(f"Consulta enviada: {web_result['query']}")
-            if web_result["answer"]:
-                st.markdown("**Resumo gerado pela busca (confira nas fontes):**")
-                st.text(web_result["answer"])
-            if web_result["sources"]:
-                for source in web_result["sources"]:
-                    with st.container(border=True):
-                        source_col, link_col = st.columns([5, 1])
-                        source_col.text(source["title"])
-                        source_col.caption(
-                            "Publicação/atualização estimada: "
-                            + (source["published_date"] or "data não identificada")
-                        )
-                        source_col.text(source["snippet"])
-                        link_col.link_button("Abrir fonte", source["url"])
-            else:
-                st.info("A pesquisa não retornou páginas públicas utilizáveis para este marketplace.")
+        for source in web_result.get("sources", []):
+            if not isinstance(source, dict):
+                continue
+            product_name = " ".join(str(source.get("title") or "").split())
+            name_key = product_name.casefold()
+            if product_name and name_key not in seen_product_names:
+                seen_product_names.add(name_key)
+                product_names.append(product_name)
+
+    for product_name in product_names:
+        st.text(product_name)
+    if web_results and not product_names:
+        st.caption("Nenhum nome de produto encontrado.")
 
     template_col_a, template_col_b = st.columns(2)
     template_col_a.download_button(
